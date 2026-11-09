@@ -1,5 +1,6 @@
 package com.knightsofdarkness.web.kingdom;
 
+import com.knightsofdarkness.web.common.kingdom.KingdomTurnReport;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,24 +15,21 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.knightsofdarkness.web.common.kingdom.KingdomBuildingsActionResult;
 import com.knightsofdarkness.web.common.kingdom.KingdomBuildingsDto;
+import com.knightsofdarkness.web.common.kingdom.KingdomDetailsDto;
 import com.knightsofdarkness.web.common.kingdom.KingdomDto;
-import com.knightsofdarkness.web.common.kingdom.KingdomPassTurnActionResult;
+import com.knightsofdarkness.web.common.ActionResult;
 import com.knightsofdarkness.web.common.kingdom.KingdomSpecialBuildingBuildDto;
 import com.knightsofdarkness.web.common.kingdom.KingdomSpecialBuildingDemolishDto;
 import com.knightsofdarkness.web.common.kingdom.KingdomSpecialBuildingStartDto;
-import com.knightsofdarkness.web.common.kingdom.KingdomStatsDto;
-import com.knightsofdarkness.web.common.kingdom.KingdomUnitsActionResult;
 import com.knightsofdarkness.web.common.kingdom.LandTransaction;
 import com.knightsofdarkness.web.common.kingdom.SendAttackDto;
-import com.knightsofdarkness.web.common.kingdom.SendAttackResult;
 import com.knightsofdarkness.web.common.kingdom.SendCarriersDto;
-import com.knightsofdarkness.web.common.kingdom.SendCarriersResult;
+import com.knightsofdarkness.web.common.kingdom.SendReinforcementsDto;
 import com.knightsofdarkness.web.common.kingdom.UnitsMapDto;
-import com.knightsofdarkness.web.kingdom.model.KingdomSpecialBuildingEntity;
 import com.knightsofdarkness.web.user.UserData;
 
 @RestController
@@ -67,20 +65,8 @@ public class KingdomController
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    @GetMapping("/stats")
-    ResponseEntity<List<KingdomStatsDto>> getKingdomStats(@AuthenticationPrincipal UserData currentUser)
-    {
-        if (currentUser == null)
-        {
-            logUserUnauthenticated();
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-
-        return ResponseEntity.ok(kingdomService.getTopKingdomsStats());
-    }
-
     @PostMapping("/build")
-    ResponseEntity<KingdomBuildingsActionResult> kingdomBuild(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomBuildingsDto buildings)
+    ResponseEntity<ActionResult<KingdomBuildingsDto>> kingdomBuild(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomBuildingsDto buildings)
     {
         if (currentUser == null)
         {
@@ -93,7 +79,7 @@ public class KingdomController
     }
 
     @PostMapping("/demolish")
-    ResponseEntity<KingdomBuildingsActionResult> kingdomDemolish(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomBuildingsDto buildings)
+    ResponseEntity<ActionResult<KingdomBuildingsDto>> kingdomDemolish(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomBuildingsDto buildings)
     {
         if (currentUser == null)
         {
@@ -107,7 +93,7 @@ public class KingdomController
     }
 
     @PostMapping("/start-special-building")
-    ResponseEntity<KingdomSpecialBuildingEntity> kingdomStartSpecialBuilding(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomSpecialBuildingStartDto specialBuildingStartDto)
+    ResponseEntity<ActionResult<UUID>> kingdomStartSpecialBuilding(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomSpecialBuildingStartDto specialBuildingStartDto)
     {
         if (currentUser == null)
         {
@@ -121,7 +107,7 @@ public class KingdomController
     }
 
     @PostMapping("/demolish-special-building")
-    ResponseEntity<Boolean> kingdomDemolishSpecialBuilding(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomSpecialBuildingDemolishDto specialBuildingDemolishDto)
+    ResponseEntity<ActionResult<Void>> kingdomDemolishSpecialBuilding(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomSpecialBuildingDemolishDto specialBuildingDemolishDto)
     {
         if (currentUser == null)
         {
@@ -135,7 +121,7 @@ public class KingdomController
     }
 
     @PostMapping("/build-special-building")
-    ResponseEntity<Integer> kingdomBuildSpecial(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomSpecialBuildingBuildDto specialBuildingBuildDto)
+    ResponseEntity<ActionResult<Integer>> kingdomBuildSpecial(@AuthenticationPrincipal UserData currentUser, @RequestBody KingdomSpecialBuildingBuildDto specialBuildingBuildDto)
     {
         if (currentUser == null)
         {
@@ -149,7 +135,7 @@ public class KingdomController
     }
 
     @PostMapping("/train")
-    ResponseEntity<KingdomUnitsActionResult> kingdomTrain(@AuthenticationPrincipal UserData currentUser, @RequestBody UnitsMapDto unitsToTrain)
+    ResponseEntity<ActionResult<UnitsMapDto>> kingdomTrain(@AuthenticationPrincipal UserData currentUser, @RequestBody UnitsMapDto unitsToTrain)
     {
         if (currentUser == null)
         {
@@ -163,7 +149,7 @@ public class KingdomController
     }
 
     @PostMapping("/fire")
-    ResponseEntity<KingdomUnitsActionResult> kingdomFireUnits(@AuthenticationPrincipal UserData currentUser, @RequestBody UnitsMapDto unitsToFire)
+    ResponseEntity<ActionResult<UnitsMapDto>> kingdomFireUnits(@AuthenticationPrincipal UserData currentUser, @RequestBody UnitsMapDto unitsToFire)
     {
         if (currentUser == null)
         {
@@ -177,7 +163,7 @@ public class KingdomController
     }
 
     @PostMapping(value = "/pass-turn")
-    ResponseEntity<KingdomPassTurnActionResult> kingdomPassTurn(@AuthenticationPrincipal UserData currentUser, @RequestBody int weaponsProductionPercentage)
+    ResponseEntity<ActionResult<KingdomTurnReport>> kingdomPassTurn(@AuthenticationPrincipal UserData currentUser, @RequestBody int weaponsProductionPercentage)
     {
         if (currentUser == null)
         {
@@ -190,8 +176,11 @@ public class KingdomController
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    @PostMapping(value = "/buy-land")
-    ResponseEntity<LandTransaction> kingdomBuyLand(@AuthenticationPrincipal UserData currentUser, @RequestBody int amount)
+    /**
+     * derived numbers and a forecast of the next turn, weaponsProductionPercentage is the blacksmith split the player plans to use
+     */
+    @GetMapping("/details")
+    ResponseEntity<KingdomDetailsDto> getKingdomDetails(@AuthenticationPrincipal UserData currentUser, @RequestParam(defaultValue = "0") int weaponsProductionPercentage)
     {
         if (currentUser == null)
         {
@@ -199,13 +188,44 @@ public class KingdomController
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
-        return kingdomService.buyLand(currentUser.getKingdomName(), amount)
+        return kingdomService.getKingdomDetails(currentUser.getKingdomName(), Math.clamp(weaponsProductionPercentage, 0, 100))
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    /**
+     * how much of the requested land the kingdom can afford right now and what it would cost
+     */
+    @GetMapping("/land-quote")
+    ResponseEntity<LandTransaction> getLandQuote(@AuthenticationPrincipal UserData currentUser, @RequestParam int count)
+    {
+        if (currentUser == null)
+        {
+            logUserUnauthenticated();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return kingdomService.quoteLand(currentUser.getKingdomName(), Math.max(0, count))
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @PostMapping(value = "/buy-land")
+    ResponseEntity<ActionResult<LandTransaction>> kingdomBuyLand(@AuthenticationPrincipal UserData currentUser, @RequestBody int count)
+    {
+        if (currentUser == null)
+        {
+            logUserUnauthenticated();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return kingdomService.buyLand(currentUser.getKingdomName(), count)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @PostMapping(value = "/send-carriers")
-    ResponseEntity<SendCarriersResult> kingdomSendCarriers(@AuthenticationPrincipal UserData currentUser, @RequestBody SendCarriersDto sendCarriersDto)
+    ResponseEntity<ActionResult<SendCarriersDto>> kingdomSendCarriers(@AuthenticationPrincipal UserData currentUser, @RequestBody SendCarriersDto sendCarriersDto)
     {
         if (currentUser == null)
         {
@@ -219,7 +239,7 @@ public class KingdomController
     }
 
     @PostMapping(value = "/withdraw-carriers")
-    ResponseEntity<Boolean> kingdomWithdrawCarriers(@AuthenticationPrincipal UserData currentUser, @RequestBody UUID carriersOnTheMoveId)
+    ResponseEntity<ActionResult<Void>> kingdomWithdrawCarriers(@AuthenticationPrincipal UserData currentUser, @RequestBody UUID carriersOnTheMoveId)
     {
         if (currentUser == null)
         {
@@ -233,7 +253,7 @@ public class KingdomController
     }
 
     @PostMapping(value = "/send-attack")
-    ResponseEntity<SendAttackResult> kingdomSendAttack(@AuthenticationPrincipal UserData currentUser, @RequestBody SendAttackDto sendAttackDto)
+    ResponseEntity<ActionResult<SendAttackDto>> kingdomSendAttack(@AuthenticationPrincipal UserData currentUser, @RequestBody SendAttackDto sendAttackDto)
     {
         if (currentUser == null)
         {
@@ -247,7 +267,7 @@ public class KingdomController
     }
 
     @PostMapping(value = "/withdraw-attack")
-    ResponseEntity<Boolean> kingdomWithdrawAttack(@AuthenticationPrincipal UserData currentUser, @RequestBody UUID attackId)
+    ResponseEntity<ActionResult<Void>> kingdomWithdrawAttack(@AuthenticationPrincipal UserData currentUser, @RequestBody UUID attackId)
     {
         if (currentUser == null)
         {
@@ -256,6 +276,34 @@ public class KingdomController
         }
 
         return kingdomService.withdrawAttack(currentUser.getKingdomName(), attackId)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @PostMapping(value = "/send-reinforcements")
+    ResponseEntity<ActionResult<Void>> kingdomSendReinforcements(@AuthenticationPrincipal UserData currentUser, @RequestBody SendReinforcementsDto order)
+    {
+        if (currentUser == null)
+        {
+            logUserUnauthenticated();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return kingdomService.sendReinforcements(currentUser.getKingdomName(), order)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @PostMapping(value = "/recall-reinforcements")
+    ResponseEntity<ActionResult<Void>> kingdomRecallReinforcements(@AuthenticationPrincipal UserData currentUser, @RequestBody UUID reinforcementId)
+    {
+        if (currentUser == null)
+        {
+            logUserUnauthenticated();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return kingdomService.recallReinforcements(currentUser.getKingdomName(), reinforcementId)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }

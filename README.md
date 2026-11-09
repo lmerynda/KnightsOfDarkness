@@ -1,0 +1,116 @@
+# Knights of Darkness
+
+A browser strategy game of dark medieval kingdoms. Each player rules one kingdom: build on land, train workers and soldiers, trade on the market, send carriers to allies, spy on rivals and march armies to take land or plunder stores. Kingdoms swear to alliances, write letters, and compete for land until the round ends; then the largest kingdom and alliance are remembered and every realm starts again.
+
+- `backend/`: Spring Boot game server (Java 25, Gradle). Game rules live in `kingdom/model`, numbers in `src/main/resources/gameconfig.json`.
+- `browser/`: React and Vite client. Art and its prompts are in `browser/art` and `browser/public/art`.
+- `simulation/`: a harness that plays whole worlds against the server over HTTP, for invariants, balance checks and A/B balance reports.
+
+## Run it locally
+
+You need JDK 25, Node.js 26 and Docker; the Gradle wrapper fetches Gradle itself and finds JDK 25 on its own, while the simulation harness runs the server with the Java that `JAVA_HOME` names, or else the one on the path. Two terminals:
+
+```bash
+cd backend && ./gradlew bootRun
+```
+
+```bash
+cd browser && npm install && npm run dev
+```
+
+Open http://localhost:3000. The page asks its own origin for `/api`, as in production, and the dev server forwards that to the game server on 8080 (`GAME_SERVER` to point elsewhere), so another device on your network can play at `http://<this machine>:3000`. The world lasts across restarts, locally as in production (see [The world's database](#the-worlds-database)). Local development, and only local development (`game.seed-dev-accounts`), seeds two player kingdoms in the alliance Legion, both with a small garrison and spies:
+
+| Sign in as | Password |
+|---|---|
+| `uprzejmy` | `uprzejmy_password` |
+| `umbar` | `umbar_password` |
+
+You can also found a new kingdom from the landing page, or play at once with only a kingdom name (Play now, `POST /auth/trial`): the browser keeps that trial account, signing back in by itself when a session runs out, until the ruler keeps the kingdom with an address and password of their own (`POST /auth/keep`). Signing out of a trial kingdom before keeping it loses it, and the game asks first. Four merchant bots (FarmerBot, GoldMinerBot, IronMinerBot, BlacksmithBot) trade on the market, can be attacked and spied on, and are not ranked. They stop growing at 400 acres and keep their stores and offers under the caps in `gameconfig.json` (`bots`).
+
+A new turn is handed to every kingdom every 10 seconds (up to 36 stored) and a round lasts 4,320 of those ticks, about 12 hours; both are set in `gameconfig.json` (`common.newTurnPeriodicity`, `round.lengthInTicks`).
+
+Build can fill in a plan (Economy, War or Fortress, the land shares the simulated rulers grow on) one building at a time into the largest gap, and Train can staff every free workplace; both only fill in the order, which the player then raises or trains.
+
+The pages are written for players who know the game: they show figures, and the steward on the overview warns only of what will not wait (an army on the way, hunger, unpaid soldiers, an ally's call for gold, a full turn store). The rules sit in tooltips, behind a `?` beside a title or a dotted word, opened by hovering, focusing or tapping.
+
+## How a turn works
+
+Passing a turn spends one stored turn: people who lack houses leave, farmers bring in the harvest, everyone eats and people who go hungry leave, the other workers produce (small kingdoms get a production bonus that fades by 1,000 land), soldiers are paid a hundredth of their training gold (`common.soldierUpkeepRatio`; those away on the march or standing guard with an ally too) and when the gold falls short soldiers at home desert in proportion to the unpaid share, a tenth of them when nothing is paid, new people arrive into empty houses, carriers deliver, and armies on the march move one step closer. Building points are only good for the current turn. The overview page shows an exact forecast of the next turn, computed by the server. Now and then fortune strikes after a turn (`events` in `gameconfig.json`, one turn in ten): a bountiful harvest or a rich gold vein, rats in the granary or a fire in the workshops, or bandits on the roads, who leave a realm alone when it keeps one guard for every 20 acres. The forecast never includes fortune.
+
+Armies arrive after 4 of the attacker's turns. Archers on both sides loose first, then infantry and cavalry meet in melee, their blows spread over the whole enemy army, bowmen included, though bowmen strike nobody there; the outcome compares the surviving attack power with the defender's power (soldiers and guards at home and allied garrisons, plus towers and castles), and the stronger the attack, the more guards fall. A won land attack takes up to 15% of the defender's land, razing buildings if no land is free, scaled down by the defender's size against the attacker's (a target with half your land yields half the share; `attack.smallerTargetCaptureExponent`), so large kingdoms gain little from beating small ones; a won plunder attack takes up to 20% of stores, less for every warehouse level. Both sides get a battle report. A kingdom whose defense was broken cannot be attacked for the next 24 turns (`attack.protectionTicksAfterDefeat`), unless it sends an army of its own; armies already on the road still arrive. Spies succeed when they outnumber the target's counter intelligence (its spies and guards) and bring back its stores, people and buildings.
+
+## Coalitions
+
+The game centres on alliances of up to ten kingdoms competing for the alliance ranking. Allies cannot attack each other and write to the whole alliance at once. Every alliance has a war room on its Alliance page: the members' armies on the march, the soldiers they keep standing guard with each other, the freshest intel any member's spies brought back on each enemy, and the members' recent battles. A beaten kingdom is protected only from armies sent after its defeat, so a coalition that times its strikes can hit one enemy several times. The Army page lists allies on the march with a button to join their strike (`joins` on `POST /kingdom/send-attack`): the joining army marches its four turns as usual, then waits at the border and fights right after the ally's army lands, each army in its own battle, however fast either ruler passes turns. One that arrives late fights when it arrives, one whose lead turned back fights on its owner's next turn, and one that has waited four of its owner's turns at the border (`attack.turnsToWaitAtBorder`) fights alone, so an ally who stops playing cannot hold an army there. The leader hears who joined and how each joined battle went, and its steward keeps saying who waits on its army until it lands.
+
+A kingdom's scouts see every army marching on it, with its sender, its size to two figures and how many of the sender's turns it needs to land; the chronicle warns when one sets out, and the war room lists every enemy army marching on a member. An attack takes four turns and help two, so allies who watch can answer in time.
+
+Allies also defend each other. A member sends infantry, bowmen or cavalry to stand guard in an ally's kingdom; they arrive after two of the sender's turns (`common.turnsToReinforce`), count in the host's defense and fight beside its soldiers, sharing the losses by unit type. They stay the sender's: away from home, fed by the sender, called home at once, and sent home when either kingdom leaves the alliance. Battle reports name the allied losses, and the sender hears how every battle its soldiers stood in went.
+
+Allies pass gold through the market, since carriers cannot carry it. A member asks by offering a few pieces of goods at the price it needs (the Alliance page's "Gold between allies" offers one piece for the sum asked), and an ally sends the gold by buying them. The market lists only the cheapest offers of each good, but every member sees all of its allies' offers, however dear, on the Market and Alliance pages (`GET /market/allies`).
+
+## The API
+
+The browser and the simulation drive the same HTTP API, and so can any other client. The server describes it as OpenAPI at `GET /v3/api-docs`, and the description is kept in `api/openapi.json`; the browser and the simulation generate their types from that file (`npm run api:types` in each), so a field the server renames or drops breaks their build instead of the game. When the API changes, the server tests rewrite `api/openapi.json` and fail once; regenerate both clients' types and commit the three together. CI checks all three agree. Every field is always present; a field is null only when it is an `Optional` or marked `@Nullable`, and a count map carries every key only when marked `@EveryKey`. Every action answers in one shape, `{ message, success, data }`: `success` says whether it went through, `message` is ready to show a player, and `data` is what it produced (the buildings raised, the turn report, the spy report, a purchase), or null. An action that cannot go through still answers 200 with `success: false`; 401 means no valid token, and 404 that the signed-in kingdom no longer exists.
+
+## The world's database
+
+The world lives in PostgreSQL and outlives every restart and deploy. Locally, `bootRun` starts PostgreSQL from `backend/compose.yaml` and keeps the world in a Docker volume; `docker compose -f backend/compose.yaml down -v` throws it away for a fresh one. In production the `prod` profile connects to the database that `DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` name, and its first start needs an empty database.
+
+Flyway builds the schema from the migrations in `backend/src/main/resources/db/migration`, and Hibernate only checks that the entities match it. A change to an entity needs a new migration beside the others (`V2__what_changed.sql`, never an edit to one already shipped); without it every server test fails on the missing or extra column. Enum columns are plain text, so a new enum value needs no migration. The server tests run on the same PostgreSQL image in a container, each test context in a fresh database migrated as production's would be, and one starts the server twice on one database to check that a restart finds everything as it was. Simulated worlds alone run in memory, built from the entities, since each is short and thrown away.
+
+The game clock counts ticks, not hours: while the server is down no turns come and the round does not move, for every kingdom alike, so a restart costs nobody anything.
+
+## Test
+
+```bash
+cd backend && ./gradlew test
+```
+
+```bash
+cd browser && npm run build && npm run ci:lint
+```
+
+Black-box scenarios drive the installed Chrome against the real server; they start the backend and the dev server when they are not already running:
+
+```bash
+cd browser && npm run test:e2e
+```
+
+CI (`.github/workflows/ci.yml`) runs all three, the server tests, the browser build, lint and scenarios, and the simulated worlds, on every push to master and every pull request, on the same Java and Node versions. Dependabot opens one grouped pull request a week per ecosystem (Actions, Gradle, both npm projects, Docker images, the local PostgreSQL, the dev container) to keep them current. It holds back three major versions on purpose: TypeScript 7, the native compiler, lacks the JavaScript API that openapi-typescript and typescript-eslint need, so both npm projects stay on TypeScript 6; and the server image stays on Java 25, the long-term release, until a move to a newer Java changes the Gradle toolchain and the dev container with it; and PostgreSQL stays on 18, since a new major cannot open an older one's data without an upgrade that has to be planned for production.
+
+## Simulate worlds
+
+What the simulations have measured so far, and the balance decisions taken from it, is recorded in [backend/BALANCE.md](backend/BALANCE.md).
+
+`simulation/` drives the game through its HTTP edge only, so the server can be rebalanced or rewritten underneath it. It brings the shipped server jar up to date with the backend sources and starts it in the `simulation` profile, where the wall clock is off and time moves only through `POST /simulation/advance`. Kingdoms are founded through the public sign-up and played by scripted rulers: `economist`, `warlord`, `turtle` and `idle`.
+
+```bash
+cd simulation && npm install && npm test
+```
+
+The scenarios check rule invariants for every kingdom on every turn (no negative stocks, no buildings beyond land, marching armies match soldiers away), economic growth, starvation, armies, battles, bot limits and rankings, and that a balance change does what it claims. A run takes about two minutes.
+
+To see what a balance change does, compare the base `gameconfig.json` with overrides:
+
+```bash
+cd simulation && npm run sim -- --players economist,warlord,turtle --turns 30 --set attack.maxLandCaptureRatio=0.25 --compare
+```
+
+It prints land, gold, food, buildings, people, army, defense and battles for every ruler, with the change against the base run in brackets; `--out run.json` keeps the full per-turn timelines.
+
+The game centres on coalitions of up to ten kingdoms competing with each other. To see how coalitions fare, play three groups of ten with the same make-up: a coalition whose warlords strike together through a war council, a coalition whose warlords each pick their own target, and ten kingdoms in no alliance (`--set` and `--compare` work as above):
+
+```bash
+cd simulation && npm run coalitions -- --turns 120
+```
+
+`--guard` turns the coordinated coalition's turtles into guardians who send soldiers to allies under threat; `--fund` has its warlords ask for gold on the market and its economists pay half of their spare gold into those asks. `--mirror` makes Horde play exactly as the coordinated coalition does, to see whether one of two equal coalitions runs away with the round. `--uneven` has rulers play in bursts of one to three turns at different ticks, as players who come back at different times; the war council's warlords join the first army's strike so their armies land together, and `--solo-strikes` has them march alone instead, to see what joining is worth.
+
+To see how the game looks as a world unfolds, play one and photograph the real browser UI along the way (needs `npm install` in `browser/` and an installed Chrome; the UI runs on port 3001):
+
+```bash
+cd simulation && npm run stages -- --turns 12,30,60
+```
+
+The world holds two rival coalitions of four, Order (warlords who strike together, an economist and a guardian) and Horde (a warlord, an economist, a turtle and a raider). Screenshots land in `simulation/stages`: the landing, sign-in and register pages, a newcomer's first look, an Order warlord at every listed turn, and at the last turn Order's economist with its war room, its guardian and a phone-sized view.

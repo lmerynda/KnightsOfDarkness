@@ -1,10 +1,14 @@
 package com.knightsofdarkness.web.kingdom.model;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.knightsofdarkness.web.common.kingdom.BuildingName;
-import com.knightsofdarkness.web.common.kingdom.KingdomPassTurnActionResult;
+import com.knightsofdarkness.web.common.ActionResult;
 import com.knightsofdarkness.web.common.kingdom.KingdomTurnReport;
 import com.knightsofdarkness.web.common.kingdom.ResourceName;
 import com.knightsofdarkness.web.common.kingdom.SpecialBuildingType;
@@ -29,35 +33,87 @@ public class KingdomTurnAction {
         this.kingdomDetailsProvider = kingdomDetailsProvider;
     }
 
-    public KingdomPassTurnActionResult passTurn(int weaponsProductionPercentage)
+    public ActionResult<KingdomTurnReport> passTurn(int weaponsProductionPercentage)
     {
         if (kingdom.getResources().getCount(ResourceName.turns) <= 0)
         {
-            return KingdomPassTurnActionResult.failure("Not enough turns");
+            return ActionResult.failure("Not enough turns");
         }
 
         kingdom.getResources().subtractCount(ResourceName.turns, 1);
         resetBuildingPoints();
         proffesionalsLeavingDueToInsufficientBuildings();
         peopleLeavingDueToInsuficientHousing();
-        double nourishmentProductionFactor = eatFood();
-        results.nourishmentProductionFactor = nourishmentProductionFactor;
+        // farmers eat from their fields, so the harvest comes in before the kingdom eats
         results.weaponsProductionPercentage = weaponsProductionPercentage;
-        doProduction(nourishmentProductionFactor, weaponsProductionPercentage);
-        // TODO food production should happen before consumption
+        doProduction(List.of(ResourceName.food), 1.0, weaponsProductionPercentage);
+        double nourishmentProductionFactor = eatFood();
+        peopleLeavingDueToHunger(nourishmentProductionFactor);
+        results.nourishmentProductionFactor = nourishmentProductionFactor;
+        var otherResources = ResourceName.productionResourceNames().stream().filter(resource -> resource != ResourceName.food).toList();
+        doProduction(otherResources, nourishmentProductionFactor, weaponsProductionPercentage);
+        payTheArmy();
         getNewPeople();
         processCarriersOnTheMove();
         processAttacks();
+        processReinforcements();
 
         kingdom.lastTurnReport = results;
-        return KingdomPassTurnActionResult.success("Turn passed", results);
+        return ActionResult.success("Turn passed", results);
+    }
+
+    /**
+     * soldiers on their way to an ally come one step closer, and stand guard once there
+     */
+    private void processReinforcements()
+    {
+        for (var reinforcement : List.copyOf(kingdom.getReinforcements()))
+        {
+            if (reinforcement.turnsLeft > 0)
+            {
+                reinforcement.turnsLeft--;
+                if (reinforcement.isStanding())
+                {
+                    kingdomInteractor.reinforcementsArrived(reinforcement);
+                    joinStandingGarrison(reinforcement);
+                }
+            }
+        }
+    }
+
+    /**
+     * soldiers who arrive where ours already stand guard join that garrison, so each ally holds one garrison of ours
+     */
+    private void joinStandingGarrison(KingdomReinforcementEntity arrived)
+    {
+        kingdom.getReinforcements().stream()
+                .filter(other -> other != arrived && other.isStanding() && other.getHost() == arrived.getHost())
+                .findFirst()
+                .ifPresent(garrison ->
+                {
+                    for (var unit : UnitName.getMilitaryUnits())
+                    {
+                        garrison.getUnits().setCount(unit, garrison.getUnits().getCount(unit) + arrived.getUnits().getCount(unit));
+                    }
+                    kingdom.getReinforcements().remove(arrived);
+                    arrived.getHost().getGarrisons().remove(arrived);
+                });
     }
 
     private void processAttacks()
     {
         var allAttacks = kingdom.getOngoingAttacks();
-        allAttacks.forEach(attack -> attack.turnsLeft--);
-        var finishedAttacks = allAttacks.stream().filter(attack -> attack.turnsLeft <= 0).toList();
+        allAttacks.forEach(attack ->
+        {
+            if (attack.turnsLeft > 0)
+            {
+                attack.turnsLeft--;
+            } else
+            {
+                attack.turnsAtBorder++;
+            }
+        });
+        var finishedAttacks = allAttacks.stream().filter(attack -> attack.turnsLeft <= 0 && !kingdomInteractor.waitsAtBorder(attack)).toList();
         finishedAttacks.forEach(attack ->
         {
             log.info("Attack arrived at the destination: {}", attack);
@@ -83,100 +139,144 @@ public class KingdomTurnAction {
     private void peopleLeavingDueToInsuficientHousing()
     {
         var housingCapacity = getHousingCapacity();
-        var peopleCount = kingdom.getTotalPeopleCount();
+        var peopleCount = kingdom.getHousedPeopleCount();
         if (housingCapacity >= peopleCount)
         {
             return;
         }
 
-        int peopleToExile = peopleCount - housingCapacity;
-        int unemployed = kingdom.getResources().getCount(ResourceName.unemployed);
-        if (unemployed >= peopleToExile)
+        results.exiledPeople = removeCivilians(peopleCount - housingCapacity);
+    }
+
+    /**
+     * soldiers are paid from the turn's gold; when it falls short, soldiers at home leave in proportion to the unpaid share,
+     * as the hungry do
+     */
+    private void payTheArmy()
+    {
+        var upkeep = kingdomDetailsProvider.getGoldUpkeep(kingdom);
+        if (upkeep <= 0)
         {
-            kingdom.getResources().subtractCount(ResourceName.unemployed, peopleToExile);
-            results.exiledPeople = peopleToExile;
             return;
         }
 
-        fireProfessionalsToMaintainUnemployedCount(peopleToExile);
-
-        kingdom.getResources().subtractCount(ResourceName.unemployed, peopleToExile);
-        results.exiledPeople = peopleToExile;
-    }
-
-    private void fireProfessionalsToMaintainUnemployedCount(int peopleToExile)
-    {
-        int professionalsToFire = peopleToExile - kingdom.getResources().getCount(ResourceName.unemployed);
-        fireProfessionalsBasedOnRatios(professionalsToFire);
-        professionalsToFire = peopleToExile - kingdom.getResources().getCount(ResourceName.unemployed);
-        fireProfessionalsBasedOnCount(professionalsToFire);
-    }
-
-    private void fireProfessionalsBasedOnRatios(int professionalsToFire)
-    {
-        var unitsRatios = kingdom.getUnits().getUnitsRatios();
-        for (var unit : UnitName.values())
+        var paid = Math.min(upkeep, kingdom.getResources().getCount(ResourceName.gold));
+        kingdom.getResources().subtractCount(ResourceName.gold, paid);
+        results.goldUpkeep = paid;
+        if (paid == upkeep)
         {
-            // we don't want to fire more that we absolutaly have to, we'll take care of the remainder later on
-            var toFire = (int) Math.floor(unitsRatios.get(unit) * professionalsToFire);
-            kingdom.units.subtractAvailableCount(unit, toFire);
-            kingdom.getResources().addCount(ResourceName.unemployed, toFire);
-            results.addLeavingProfessionals(unit, toFire);
+            return;
+        }
+
+        var units = kingdom.getUnits();
+        var soldiersHome = UnitName.getMilitaryUnits().stream().mapToInt(units::getAvailableCount).sum();
+        var deserting = Math.min(soldiersHome, (int) Math.ceil((1 - (double) paid / upkeep) * soldiersHome * config.common().starvationLeaveRatio()));
+        var deserted = 0;
+        for (var unit : UnitName.getMilitaryUnits())
+        {
+            var share = (int) Math.floor((double) units.getAvailableCount(unit) / soldiersHome * deserting);
+            units.subtractAvailableCount(unit, share);
+            deserted += share;
+        }
+        for (var unit : UnitName.getMilitaryUnits())
+        {
+            var more = Math.min(deserting - deserted, units.getAvailableCount(unit));
+            units.subtractAvailableCount(unit, more);
+            deserted += more;
+        }
+        results.desertedSoldiers = deserted;
+    }
+
+    private void peopleLeavingDueToHunger(double nourishmentProductionFactor)
+    {
+        if (nourishmentProductionFactor >= 1.0)
+        {
+            return;
+        }
+
+        var hungryPeople = (int) Math.ceil((1 - nourishmentProductionFactor) * kingdom.getHousedPeopleCount() * config.common().starvationLeaveRatio());
+        results.starvedPeople = removeCivilians(hungryPeople);
+    }
+
+    /**
+     * the unemployed leave first, when there are not enough of them, workers are fired to leave as well
+     *
+     * @return number of people who left the kingdom
+     */
+    private int removeCivilians(int count)
+    {
+        var unemployed = kingdom.getResources().getCount(ResourceName.unemployed);
+        if (unemployed < count)
+        {
+            var civilians = Arrays.stream(UnitName.values()).filter(unit -> !unit.isMilitary()).toList();
+            dismissProportionally(civilians, count - unemployed);
+        }
+
+        var leaving = Math.min(count, kingdom.getResources().getCount(ResourceName.unemployed));
+        kingdom.getResources().subtractCount(ResourceName.unemployed, leaving);
+        return leaving;
+    }
+
+    /**
+     * dismisses units that are at home, proportionally to how many of each there are, dismissed units become unemployed
+     */
+    private void dismissProportionally(List<UnitName> candidates, int count)
+    {
+        var units = kingdom.getUnits();
+        var available = candidates.stream().mapToInt(units::getAvailableCount).sum();
+        var toDismiss = Math.min(count, available);
+        if (toDismiss <= 0)
+        {
+            return;
+        }
+
+        var dismissed = 0;
+        for (var unit : candidates)
+        {
+            // we don't want to dismiss more than we have to, the remainder is handled one by one below
+            var share = (int) Math.floor((double) units.getAvailableCount(unit) / available * toDismiss);
+            dismissAvailable(unit, share);
+            dismissed += share;
+        }
+
+        while (dismissed < toDismiss)
+        {
+            for (var unit : candidates)
+            {
+                if (dismissed < toDismiss && units.getAvailableCount(unit) > 0)
+                {
+                    dismissAvailable(unit, 1);
+                    dismissed++;
+                }
+            }
         }
     }
 
-    private void fireProfessionalsBasedOnCount(int professionalsToFire)
+    private void dismissAvailable(UnitName unit, int count)
     {
-        int loopCount = 0;
-        while (professionalsToFire > 0)
-        {
-            for (var unit : UnitName.values())
-            {
-                if (professionalsToFire <= 0)
-                {
-                    return;
-                }
-
-                // TODO how about firing while unit is mobile?
-                var count = kingdom.getUnits().getTotalCount(unit);
-                if (count > 0)
-                {
-                    kingdom.units.subtractAvailableCount(unit, 1);
-                    kingdom.getResources().addCount(ResourceName.unemployed, 1);
-                    results.addLeavingProfessionals(unit, 1);
-                    professionalsToFire--;
-                }
-            }
-
-            if (loopCount++ > 5)
-            {
-                log.error("Firing professionals based on count exceeded 5 iterations, something is wrong");
-                return;
-            }
-
-            loopCount++;
-        }
+        kingdom.getUnits().subtractAvailableCount(unit, count);
+        kingdom.getResources().addCount(ResourceName.unemployed, count);
+        results.addLeavingProfessionals(unit, count);
     }
 
+    /**
+     * every building houses a limited number of its workers, all military units share the barracks
+     */
     private void proffesionalsLeavingDueToInsufficientBuildings()
     {
-        for (var unit : UnitName.values())
+        for (var building : BuildingName.values())
         {
-            var maybeBuildingType = BuildingName.getByUnit(unit);
-            if (maybeBuildingType.isEmpty())
+            var housedUnits = Arrays.stream(UnitName.values()).filter(unit -> BuildingName.getByUnit(unit).equals(Optional.of(building))).toList();
+            if (housedUnits.isEmpty())
             {
                 continue;
             }
-            var building = maybeBuildingType.get();
+
             var capacity = kingdom.getBuildingCapacity(building, config);
-            // TODO how about firing while unit is mobile?
-            var count = kingdom.getUnits().getTotalCount(unit);
-            if (count > capacity)
+            var occupancy = housedUnits.stream().mapToInt(kingdom.getUnits()::getTotalCount).sum();
+            if (occupancy > capacity)
             {
-                var leaving = count - capacity;
-                kingdom.units.subtractAvailableCount(unit, leaving);
-                kingdom.getResources().addCount(ResourceName.unemployed, leaving);
-                results.addLeavingProfessionals(unit, leaving);
+                dismissProportionally(housedUnits, occupancy - capacity);
             }
         }
     }
@@ -193,7 +293,6 @@ public class KingdomTurnAction {
      */
     private double eatFood()
     {
-        // TODO consequences of not having enough food
         int foodAvailable = kingdom.getResources().getCount(ResourceName.food);
         int foodUpkeep = kingdomDetailsProvider.getFoodUpkeep(kingdom);
 
@@ -215,12 +314,12 @@ public class KingdomTurnAction {
         return fedPeopleRatio;
     }
 
-    private void doProduction(double nourishmentProductionFactor, int weaponsProductionPercentage)
+    private void doProduction(List<ResourceName> resources, double nourishmentProductionFactor, int weaponsProductionPercentage)
     {
         var productionConfig = config.production();
         var sizeProductionBonus = getKingdomSizeProductionBonus(kingdom.getOccupiedLand());
 
-        for (var resourceType : ResourceName.productionResourceNames())
+        for (var resourceType : resources)
         {
             var unitName = UnitName.getByProductionResourceType(resourceType);
             var resourceProduction = kingdom.getUnits().getAvailableCount(unitName) * nourishmentProductionFactor * productionConfig.getProductionRate(unitName);
@@ -253,9 +352,13 @@ public class KingdomTurnAction {
     private double getSpecialBuildingBonus(ResourceName resourceName)
     {
         var specialBuildingType = SpecialBuildingType.fromResource(resourceName);
+        if (specialBuildingType.isEmpty())
+        {
+            return 1;
+        }
 
         var summedLevels = kingdom.getSpecialBuildings().stream()
-                .filter(b -> b.buildingType == specialBuildingType)
+                .filter(b -> b.buildingType == specialBuildingType.get())
                 .mapToInt(specialBuilding -> specialBuilding.level).sum();
 
         // TODO think about how bonuses have worked in the past
@@ -265,7 +368,7 @@ public class KingdomTurnAction {
     private void getNewPeople()
     {
         var housingCapacity = getHousingCapacity();
-        var peopleCount = kingdom.getTotalPeopleCount();
+        var peopleCount = kingdom.getHousedPeopleCount();
         if (housingCapacity > peopleCount)
         {
             int arrivingPeople = housingCapacity - peopleCount;
@@ -276,10 +379,7 @@ public class KingdomTurnAction {
 
     private int getHousingCapacity()
     {
-
-        int kingdomBaseCapacity = config.common().kingdomBaseHousingCapacity();
-        int housesCapacity = kingdom.buildings.getCount(BuildingName.house) * config.buildingCapacity().getCapacity(BuildingName.house);
-        return kingdomBaseCapacity + housesCapacity;
+        return kingdomDetailsProvider.getHousingCapacity(kingdom);
     }
 
     double getKingdomSizeProductionBonus(int land)

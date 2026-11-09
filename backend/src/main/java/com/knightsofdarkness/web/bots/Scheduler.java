@@ -6,11 +6,15 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 import com.knightsofdarkness.web.bots.model.BotEntity;
 
+/**
+ * Runs every bot once, each in its own transaction. Driven by BotClock in a live game and by the simulation edge in
+ * simulations.
+ */
 @Component
 public class Scheduler
 {
@@ -24,19 +28,32 @@ public class Scheduler
         this.botsRunner = botsRunner;
     }
 
-    // Runs every 10 seconds (units are in milliseconds)
-    // @Scheduled(fixedRate = 1000 * 60 * 60)
-    @Scheduled(fixedRate = 1000 * 5)
-    public void runEvery10Seconds()
+    public void runBots()
     {
-        log.info("Running bots every 10 second");
         List<BotEntity> bots = botRepository.findAllWithKingdoms();
         shuffle(bots);
         for (var bot : bots)
         {
             var kingdomName = bot.getKingdom().getName();
-            botsRunner.runSingleBotActions(kingdomName);
-            log.info("[{}] actions done", kingdomName);
+            runSafely(kingdomName, () -> botsRunner.runSingleBotActions(kingdomName));
+            log.debug("[{}] actions done", kingdomName);
+        }
+        // bots trade with each other while they run, so stores are trimmed only once every bot has acted
+        bots.forEach(bot -> runSafely(bot.getKingdom().getName(), () -> botsRunner.shipSurplusAway(bot.getKingdom().getName())));
+    }
+
+    /**
+     * a player changing a bot kingdom at the same moment (an attack, a market purchase) only makes that bot wait for
+     * the next run
+     */
+    private void runSafely(String kingdomName, Runnable step)
+    {
+        try
+        {
+            step.run();
+        } catch (OptimisticLockingFailureException exception)
+        {
+            log.info("[{}] changed concurrently, skipping until the next run", kingdomName);
         }
     }
 }

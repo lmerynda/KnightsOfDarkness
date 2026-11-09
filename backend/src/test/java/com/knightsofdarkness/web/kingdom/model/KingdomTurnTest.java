@@ -9,7 +9,6 @@ import java.util.EnumMap;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import com.knightsofdarkness.web.Game;
@@ -94,7 +93,7 @@ class KingdomTurnTest {
     }
 
     @Test
-    void passTurn_withEnoughIronAndNoIronProduction_shouldConsumeExactAmountOfIron()
+    void passTurn_withEnoughIronAndNoIronProduction_shouldConsumeExactCountOfIron()
     {
         var blacksmithCount = 10;
         var kingdom = kingdomBuilder.withUnit(UnitName.blacksmith, blacksmithCount).withUnit(UnitName.ironMiner, 0).build();
@@ -292,30 +291,6 @@ class KingdomTurnTest {
         assertFalse(action.passTurn(weaponsProductionPercentage).success());
     }
 
-    @Disabled("Currently KingdomService holds the addTurn check, revisit this test once the logic is moved away")
-    @Test
-    void whenTurnCountBelowMaximum_addingTurn_shouldResultInMoreTurnsAvailable()
-    {
-        var kingdom = kingdomBuilder.build();
-        var numberOfTurns = kingdom.getResources().getCount(ResourceName.turns);
-
-        kingdom.addTurn();
-
-        assertEquals(numberOfTurns + 1, kingdom.getResources().getCount(ResourceName.turns));
-    }
-
-    @Disabled("Currently KingdomService holds the addTurn check, revisit this test once the logic is moved away")
-    @Test
-    void whenTurnCountReachesMaximum_addingTurn_shouldNotChangeTurnCount()
-    {
-        var kingdom = kingdomBuilder.withResource(ResourceName.turns, gameConfig.common().maxTurns()).build();
-        var numberOfTurns = kingdom.getResources().getCount(ResourceName.turns);
-
-        kingdom.addTurn();
-
-        assertEquals(numberOfTurns, kingdom.getResources().getCount(ResourceName.turns));
-    }
-
     @Test
     void passingTurn_shouldSaveReport()
     {
@@ -326,7 +301,7 @@ class KingdomTurnTest {
 
         var savedReport = kingdom.getLastTurnReport();
 
-        assertEquals(result.turnReport().get(), savedReport);
+        assertEquals(result.data().get(), savedReport);
     }
 
     @Test
@@ -396,7 +371,7 @@ class KingdomTurnTest {
         var action = new KingdomTurnAction(kingdom, kingdomInteractor, gameConfig, kingdomDetailsProvider);
         var result = action.passTurn(weaponsProductionPercentage);
 
-        assertEquals(0, result.turnReport().get().exiledPeople);
+        assertEquals(0, result.data().get().exiledPeople);
     }
 
     @Test
@@ -410,7 +385,7 @@ class KingdomTurnTest {
         var result = action.passTurn(weaponsProductionPercentage);
 
         assertEquals(0, kingdom.getResources().getCount(ResourceName.unemployed));
-        assertThat(result.turnReport().get().exiledPeople).isPositive();
+        assertThat(result.data().get().exiledPeople).isPositive();
     }
 
     @Test
@@ -423,7 +398,7 @@ class KingdomTurnTest {
         var action = new KingdomTurnAction(kingdom, kingdomInteractor, gameConfig, kingdomDetailsProvider);
         var result = action.passTurn(weaponsProductionPercentage);
 
-        assertEquals(20, result.turnReport().get().exiledPeople);
+        assertEquals(20, result.data().get().exiledPeople);
     }
 
     @Test
@@ -438,7 +413,7 @@ class KingdomTurnTest {
         var action = new KingdomTurnAction(kingdom, kingdomInteractor, gameConfig, kingdomDetailsProvider);
         var result = action.passTurn(weaponsProductionPercentage);
 
-        assertThat(result.turnReport().get().exiledPeople).isPositive();
+        assertThat(result.data().get().exiledPeople).isPositive();
         assertThat(kingdom.getUnits().getTotalCount(UnitName.goldMiner)).isLessThan(5);
         assertThat(kingdom.getUnits().getTotalCount(UnitName.blacksmith)).isLessThan(5);
     }

@@ -3,6 +3,7 @@ package com.knightsofdarkness.web.market;
 import java.util.Optional;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -11,12 +12,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.knightsofdarkness.web.common.market.BuyMarketOfferResult;
-import com.knightsofdarkness.web.common.market.CreateMarketOfferResult;
+import com.knightsofdarkness.web.common.market.MarketPurchaseDto;
+import com.knightsofdarkness.web.common.ActionResult;
+import com.knightsofdarkness.web.utils.Utils;
 import com.knightsofdarkness.web.common.market.MarketOfferDto;
 import com.knightsofdarkness.web.common.market.MarketResource;
-import com.knightsofdarkness.web.common.market.WithdrawMarketOfferResult;
 import com.knightsofdarkness.web.game.config.GameConfig;
+import com.knightsofdarkness.web.kingdom.model.KingdomEntity;
 import com.knightsofdarkness.web.kingdom.model.KingdomRepository;
 import com.knightsofdarkness.web.market.model.MarketOfferReadRepository;
 
@@ -38,16 +40,7 @@ public class MarketService
     }
 
     @Transactional
-    public void createOffers(List<MarketOfferDto> offers)
-    {
-        for (var offer : offers)
-        {
-            market.createOffer(offer.sellerName(), offer.resource(), offer.count(), offer.price());
-        }
-    }
-
-    @Transactional
-    public CreateMarketOfferResult createOffer(MarketOfferDto offer, String sellerName)
+    public ActionResult<MarketOfferDto> createOffer(MarketOfferDto offer, String sellerName)
     {
         log.info("Creating new offer {}", offer);
 
@@ -76,15 +69,28 @@ public class MarketService
         return allOffers;
     }
 
+    /**
+     * every offer the kingdom's allies keep on the market, whatever its price: the cheapest-offers list hides the dear ones
+     * allies post to pass each other gold
+     */
+    @Transactional(readOnly = true)
+    public List<MarketOfferDto> getAlliesOffers(String kingdomName)
+    {
+        var allies = kingdomRepository.getKingdomByName(kingdomName).flatMap(KingdomEntity::getAlliance).map(alliance -> alliance.getKingdoms()).orElse(List.of());
+        return allies.stream().map(KingdomEntity::getName).filter(name -> !name.equals(kingdomName))
+                .flatMap(name -> marketOfferReadRepository.findByKingdomName(name).stream())
+                .sorted(Comparator.comparing(MarketOfferDto::sellerName).thenComparing(MarketOfferDto::resource)).toList();
+    }
+
     @Transactional
-    public Optional<BuyMarketOfferResult> buyOffer(UUID id, int amount, String buyerName)
+    public ActionResult<MarketPurchaseDto> buyOffer(UUID id, int count, String buyerName)
     {
         var maybeOffer = market.findOfferById(id);
         var maybeBuyerKingdom = kingdomRepository.getKingdomByName(buyerName);
         if (maybeOffer.isEmpty() || maybeBuyerKingdom.isEmpty())
         {
             log.warn("Offer or buyer not found");
-            return Optional.empty(); // TODO encapsulate message in the result
+            return ActionResult.failure("That offer is gone from the market");
         }
 
         var buyer = maybeBuyerKingdom.get();
@@ -94,33 +100,35 @@ public class MarketService
         // to avoid complications in persistence layer deserialization
         var seller = offer.getSeller().getName().equals(buyerName) ? buyer : offer.getSeller();
 
-        log.info("Transaction on {} with {} and amount {}", offer, buyerName, amount);
+        log.info("Transaction on {} with {} and count {}", offer, buyerName, count);
 
-        var result = market.buyExistingOffer(offer, seller, buyer, amount);
-
-        // TODO report? what if the action failed?
-        return Optional.of(result);
+        var result = market.buyExistingOffer(offer, seller, buyer, count);
+        if (result.count() <= 0)
+        {
+            return ActionResult.failure("Not enough gold for any of it");
+        }
+        return ActionResult.success(Utils.format("Bought {} {} for {} gold", result.count(), result.resource(), result.totalCost()), result);
     }
 
     @Transactional
-    public WithdrawMarketOfferResult withdraw(UUID id, String kingdomName)
+    public ActionResult<Void> withdraw(UUID id, String kingdomName)
     {
         var maybeOffer = market.findOfferById(id);
         if (maybeOffer.isEmpty())
         {
             log.warn("Offer not found");
-            return WithdrawMarketOfferResult.failure("Offer not found");
+            return ActionResult.failure("Offer not found");
         }
 
         var offer = maybeOffer.get();
         if (!offer.getSeller().getName().equals(kingdomName))
         {
             log.warn("Offer does not belong to kingdom {}", kingdomName);
-            return WithdrawMarketOfferResult.failure("Offer does not belong to kingdom " + kingdomName);
+            return ActionResult.failure("Offer does not belong to kingdom " + kingdomName);
         }
         log.info("Withdrawing offer {}", offer);
 
         market.removeOffer(offer);
-        return WithdrawMarketOfferResult.success("Offer withdrawn successfully");
+        return ActionResult.success("Offer withdrawn successfully");
     }
 }

@@ -1,7 +1,10 @@
 package com.knightsofdarkness.web.kingdom.model;
 
+import java.util.Arrays;
+import java.util.Optional;
+
 import com.knightsofdarkness.web.common.kingdom.BuildingName;
-import com.knightsofdarkness.web.common.kingdom.KingdomUnitsActionResult;
+import com.knightsofdarkness.web.common.ActionResult;
 import com.knightsofdarkness.web.common.kingdom.ResourceName;
 import com.knightsofdarkness.web.common.kingdom.UnitName;
 import com.knightsofdarkness.web.common.kingdom.UnitsMapDto;
@@ -19,7 +22,7 @@ public class KingdomTrainAction {
         this.gameConfig = gameConfig;
     }
 
-    public KingdomUnitsActionResult train(UnitsMapDto unitsToTrain)
+    public ActionResult<UnitsMapDto> train(UnitsMapDto unitsToTrain)
     {
         var trainedUnits = new UnitsMapDto();
 
@@ -27,13 +30,13 @@ public class KingdomTrainAction {
         {
             var trainingCost = gameConfig.trainingCost().getTrainingCost(unitName);
             var maximumToAfford = calculateMaximumToAfford(kingdom.getResources(), trainingCost);
-            var howManyToTrain = Math.min(unitsToTrain.getCount(unitName), maximumToAfford);
+            var howManyToTrain = Math.min(Math.max(0, unitsToTrain.getCount(unitName)), maximumToAfford);
             var maybeBuildingType = BuildingName.getByUnit(unitName);
             if (maybeBuildingType.isPresent())
             {
                 var buildingType = maybeBuildingType.get();
                 var buildingCapacity = gameConfig.buildingCapacity().getCapacity(buildingType);
-                var buildingOccupancy = kingdom.units.getTotalCount(unitName);
+                var buildingOccupancy = Arrays.stream(UnitName.values()).filter(unit -> BuildingName.getByUnit(unit).equals(Optional.of(buildingType))).mapToInt(kingdom.units::getTotalCount).sum();
                 var freeCapacity = kingdom.buildings.getCount(buildingType) * buildingCapacity - buildingOccupancy;
                 howManyToTrain = Math.max(0, Math.min(howManyToTrain, freeCapacity));
             }
@@ -46,24 +49,26 @@ public class KingdomTrainAction {
             trainedUnits.setCount(unitName, howManyToTrain);
         }
 
-        return new KingdomUnitsActionResult(Utils.format("Succesfully trained {} units", trainedUnits.countAll()), trainedUnits);
+        return trainedUnits.countAll() > 0 ? ActionResult.success(Utils.format("Trained {} recruits", trainedUnits.countAll()), trainedUnits)
+                : ActionResult.failure("Nobody was trained: not enough gold, tools, weapons, idle people or room");
     }
 
-    public KingdomUnitsActionResult fireUnits(UnitsMapDto unitsToFire)
+    public ActionResult<UnitsMapDto> fireUnits(UnitsMapDto unitsToFire)
     {
         var firedUnits = new UnitsMapDto();
         var kingdomUnits = kingdom.units;
 
         for (var unitName : UnitName.values())
         {
-            var howManyToFire = Math.min(unitsToFire.getCount(unitName), kingdomUnits.getAvailableCount(unitName));
+            var howManyToFire = Math.max(0, Math.min(unitsToFire.getCount(unitName), kingdomUnits.getAvailableCount(unitName)));
 
-            kingdom.resources.subtractCount(ResourceName.unemployed, howManyToFire);
+            kingdom.resources.addCount(ResourceName.unemployed, howManyToFire);
             kingdomUnits.subtractAvailableCount(unitName, howManyToFire);
             firedUnits.setCount(unitName, howManyToFire);
         }
 
-        return new KingdomUnitsActionResult(Utils.format("Succesfully fired {} units", firedUnits.countAll()), firedUnits);
+        return firedUnits.countAll() > 0 ? ActionResult.success(Utils.format("Dismissed {} people, they are idle now", firedUnits.countAll()), firedUnits)
+                : ActionResult.failure("Nobody was dismissed");
     }
 
     private int calculateMaximumToAfford(KingdomResourcesEntity resources, UnitTrainingCost trainingCost)

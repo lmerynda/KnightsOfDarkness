@@ -6,9 +6,13 @@ public record Common(
         int foodUpkeepPerUnit,
         int ironConsumptionPerProductionUnit,
         int specialBuildingMaxCount,
+        int specialBuildingMaxLevel,
+        double starvationLeaveRatio,
         int newTurnPeriodicity,
         int maxNotificationsCount,
         int turnsToDeliverResources,
         int kingdomBaseHousingCapacity,
-        int allianceMaxMembers) {
+        int allianceMaxMembers,
+        int turnsToReinforce,
+        double soldierUpkeepRatio) {
 }

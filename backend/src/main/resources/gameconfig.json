@@ -13,11 +13,11 @@
         "tower": 1000
     },
     "specialBuildingCosts": {
-        "goldShaft": 10000,
-        "ironShaft": 10000,
-        "granary": 5000,
-        "forge": 5000,
-        "warehouse": 3000
+        "goldShaft": 100000,
+        "ironShaft": 100000,
+        "granary": 50000,
+        "forge": 50000,
+        "warehouse": 30000
     },
     "kingdomStartConfiguration": {
         "buildings": {
@@ -67,9 +67,7 @@
         "market": 50,
         "barracks": 100,
         "guardHouse": 10,
-        "spyGuild": 50,
-        "castle": 0,
-        "tower": 10
+        "spyGuild": 50
     },
     "trainingCost": {
         "goldMiner": {
@@ -162,19 +160,76 @@
         "foodUpkeepPerUnit": 10,
         "ironConsumptionPerProductionUnit": 1,
         "specialBuildingMaxCount": 5,
+        "specialBuildingMaxLevel": 5,
+        "starvationLeaveRatio": 0.1,
         "newTurnPeriodicity": 10000,
         "maxNotificationsCount": 15,
         "turnsToDeliverResources": 2,
         "kingdomBaseHousingCapacity": 30,
-        "allianceMaxMembers": 10
+        "allianceMaxMembers": 10,
+        "turnsToReinforce": 2,
+        "soldierUpkeepRatio": 0.01
     },
     "attack": {
-        "turnsToArrive": 4
+        "turnsToArrive": 4,
+        "turnsToWaitAtBorder": 4,
+        "minTargetLandRatio": 0.5,
+        "maxLandCaptureRatio": 0.15,
+        "maxPlunderRatio": 0.2,
+        "towerDefenseBonusPerTower": 0.02,
+        "maxTowerDefenseBonus": 0.5,
+        "castleDefenseBonusPerCastle": 0.1,
+        "warehousePlunderProtectionPerLevel": 0.05,
+        "maxWarehousePlunderProtection": 0.75,
+        "maxGuardLossRatio": 0.5,
+        "protectionTicksAfterDefeat": 24,
+        "smallerTargetCaptureExponent": 1,
+        "unitAttackPower": {
+            "bowman": 1,
+            "infantry": 2,
+            "cavalry": 3
+        },
+        "unitDefensePower": {
+            "bowman": 2,
+            "infantry": 2,
+            "cavalry": 1,
+            "guard": 1
+        }
     },
     "carrierCapacity": {
         "iron": 10,
         "food": 100,
         "tools": 10,
         "weapons": 10
+    },
+    "espionage": {
+        "counterIntelligencePerSpy": 2,
+        "counterIntelligencePerGuard": 0.2,
+        "failedMissionLossRatio": 0.5
+    },
+    "round": {
+        "lengthInTicks": 4320
+    },
+    "bots": {
+        "maxLand": 400,
+        "maxStock": {
+            "gold": 1000000,
+            "food": 150000,
+            "iron": 20000,
+            "tools": 20000,
+            "weapons": 20000
+        },
+        "maxOffer": {
+            "food": 50000,
+            "iron": 5000,
+            "tools": 3000,
+            "weapons": 3000
+        }
+    },
+    "events": {
+        "chancePerTurn": 0.1,
+        "windfallShare": 0.5,
+        "lossShare": 0.1,
+        "guardsPerAcreAgainstBandits": 0.05
     }
 }

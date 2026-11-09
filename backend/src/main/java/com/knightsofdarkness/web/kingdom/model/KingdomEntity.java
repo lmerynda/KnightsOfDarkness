@@ -28,6 +28,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.Version;
 
 @Entity
 public class KingdomEntity
@@ -51,6 +52,18 @@ public class KingdomEntity
     @OneToMany(mappedBy = "kingdom", cascade = CascadeType.ALL, orphanRemoval = true)
     List<KingdomOngoingAttackEntity> ongoingAttacks;
 
+    /**
+     * our soldiers on the way to, or standing guard in, allied kingdoms
+     */
+    @OneToMany(mappedBy = "kingdom", cascade = CascadeType.ALL, orphanRemoval = true)
+    List<KingdomReinforcementEntity> reinforcements = new ArrayList<>();
+
+    /**
+     * allied soldiers on the way to, or standing guard in, this kingdom
+     */
+    @OneToMany(mappedBy = "host")
+    List<KingdomReinforcementEntity> garrisons = new ArrayList<>();
+
     @Embedded
     KingdomUnitsEntity units;
 
@@ -60,6 +73,17 @@ public class KingdomEntity
     @ManyToOne
     @JoinColumn(name = "alliance_name", nullable = true)
     AllianceEntity alliance;
+
+    /**
+     * world ticks left during which nobody may send an army against this kingdom, granted when its defense was broken
+     */
+    int protectionTicks;
+
+    /**
+     * two writers changing the same kingdom at once (a player, a battle, a bot) must not silently overwrite each other
+     */
+    @Version
+    Long version;
 
     public KingdomEntity()
     {
@@ -85,7 +109,11 @@ public class KingdomEntity
         List<CarriersOnTheMoveDto> carriersOnTheMove = this.carriersOnTheMove.stream().map(KingdomCarriersOnTheMoveEntity::toDto).toList();
         List<OngoingAttackDto> ongoingAttacks = this.ongoingAttacks.stream().map(KingdomOngoingAttackEntity::toDto).toList();
         Optional<String> allianceName = alliance != null ? Optional.of(alliance.getName()) : Optional.empty();
-        return new KingdomDto(name, resources.toDto(), buildings.toDto(), units.toDto(), new ArrayList<>(), specialBuildings, lastTurnReport, carriersOnTheMove, ongoingAttacks, allianceName);
+        var dto = new KingdomDto(name, resources.toDto(), buildings.toDto(), units.toDto(), new ArrayList<>(), specialBuildings, lastTurnReport, carriersOnTheMove, ongoingAttacks, allianceName);
+        dto.protectionTicks = protectionTicks;
+        dto.reinforcements = reinforcements.stream().map(KingdomReinforcementEntity::toDto).toList();
+        dto.garrisons = garrisons.stream().map(KingdomReinforcementEntity::toDto).toList();
+        return dto;
     }
 
     public static KingdomEntity fromDto(KingdomDto dto)
@@ -100,8 +128,7 @@ public class KingdomEntity
                 new KingdomUnitsEntity(dto.units.getAvailableUnits(), dto.units.getMobileUnits()),
                 dto.lastTurnReport);
 
-        var specialBuildings = dto.specialBuildings.stream().map(specialBuilding -> KingdomSpecialBuildingEntity.fromDto(specialBuilding, kingdomEntity)).toList();
-        kingdomEntity.specialBuildings = specialBuildings;
+        kingdomEntity.specialBuildings.addAll(dto.specialBuildings.stream().map(specialBuilding -> KingdomSpecialBuildingEntity.fromDto(specialBuilding, kingdomEntity)).toList());
 
         return kingdomEntity;
     }
@@ -121,14 +148,32 @@ public class KingdomEntity
         return buildings.getCapacity(name, config.buildingCapacity().getCapacity(name));
     }
 
-    public void addTurn()
+    public void resetToStart(GameConfig config)
     {
-        resources.addCount(ResourceName.turns, 1);
+        var start = config.kingdomStartConfiguration();
+        var startingUnits = start.units().toDto();
+        resources = new KingdomResourcesEntity(start.resources().toMap());
+        buildings = new KingdomBuildingsEntity(start.buildings().toMap());
+        units = new KingdomUnitsEntity(startingUnits.getAvailableUnits(), startingUnits.getMobileUnits());
+        specialBuildings.clear();
+        carriersOnTheMove.clear();
+        ongoingAttacks.clear();
+        reinforcements.clear();
+        garrisons.clear();
+        lastTurnReport = new KingdomTurnReport();
     }
 
     public int getTotalPeopleCount()
     {
         return units.countAll() + resources.getCount(ResourceName.unemployed);
+    }
+
+    /**
+     * soldiers live in barracks, everyone else needs a house
+     */
+    public int getHousedPeopleCount()
+    {
+        return getTotalPeopleCount() - units.countAllMilitary();
     }
 
     public int getUnusedLand()
@@ -172,9 +217,9 @@ public class KingdomEntity
     }
 
     // TODO do it directly?
-    public void receiveResourceTransfer(MarketResource resource, int amount)
+    public void receiveResourceTransfer(MarketResource resource, int count)
     {
-        resources.addCount(ResourceName.from(resource), amount);
+        resources.addCount(ResourceName.from(resource), count);
     }
 
     public void setAlliance(AllianceEntity allianceEntity)
@@ -185,13 +230,57 @@ public class KingdomEntity
     public void removeAlliance()
     {
         assert this.alliance != null;
+        sendGarrisonsHome();
         this.alliance.getKingdoms().remove(this);
         this.alliance = null;
+    }
+
+    /**
+     * soldiers stand guard only between allies: ours abroad and allies' here all go home
+     */
+    void sendGarrisonsHome()
+    {
+        for (var reinforcement : List.copyOf(reinforcements))
+        {
+            reinforcement.goHome();
+        }
+        for (var garrison : List.copyOf(garrisons))
+        {
+            garrison.goHome();
+        }
+    }
+
+    public List<KingdomReinforcementEntity> getReinforcements()
+    {
+        return reinforcements;
+    }
+
+    public List<KingdomReinforcementEntity> getGarrisons()
+    {
+        return garrisons;
+    }
+
+    /**
+     * allied soldiers that have arrived and fight beside this kingdom's own
+     */
+    public List<KingdomReinforcementEntity> getStandingGarrisons()
+    {
+        return garrisons.stream().filter(KingdomReinforcementEntity::isStanding).toList();
     }
 
     public Optional<AllianceEntity> getAlliance()
     {
         return Optional.ofNullable(alliance);
+    }
+
+    public int getProtectionTicks()
+    {
+        return protectionTicks;
+    }
+
+    public void setProtectionTicks(int protectionTicks)
+    {
+        this.protectionTicks = protectionTicks;
     }
 
     // it's really hard to make this commit...

@@ -11,10 +11,18 @@ import com.knightsofdarkness.web.kingdom.IKingdomRepository;
 @Repository
 public class KingdomRepository implements IKingdomRepository {
     private final KingdomJpaRepository jpaRepository;
+    private final KingdomOngoingAttackJpaRepository attackRepository;
 
-    public KingdomRepository(KingdomJpaRepository jpaRepository)
+    public KingdomRepository(KingdomJpaRepository jpaRepository, KingdomOngoingAttackJpaRepository attackRepository)
     {
         this.jpaRepository = jpaRepository;
+        this.attackRepository = attackRepository;
+    }
+
+    @Override
+    public List<KingdomOngoingAttackEntity> getAttacksOn(String kingdomName)
+    {
+        return attackRepository.findByTargetKingdomName(kingdomName);
     }
 
     public KingdomEntity add(KingdomEntity kingdom)
@@ -33,6 +41,16 @@ public class KingdomRepository implements IKingdomRepository {
     public List<KingdomEntity> getAllKingdoms()
     {
         return jpaRepository.findAll();
+    }
+
+    public int addTurnBelow(int maxTurns)
+    {
+        return jpaRepository.addTurnBelow(maxTurns);
+    }
+
+    public int countDownProtection()
+    {
+        return jpaRepository.countDownProtection();
     }
 
     public KingdomEntity update(KingdomEntity kingdom)

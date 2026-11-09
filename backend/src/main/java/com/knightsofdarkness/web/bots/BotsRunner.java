@@ -40,4 +40,12 @@ public class BotsRunner {
         botToRun.passTurn();
         kingdomRepository.update(kingdom);
     }
+
+    @Transactional
+    void shipSurplusAway(String kingdomName)
+    {
+        var kingdom = kingdomRepository.getKingdomByName(kingdomName).orElseThrow();
+        BotFunctions.shipSurplusAway(kingdom, gameConfig);
+        kingdomRepository.update(kingdom);
+    }
 }

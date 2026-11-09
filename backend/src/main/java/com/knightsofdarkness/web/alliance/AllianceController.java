@@ -14,18 +14,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.knightsofdarkness.web.common.alliance.AcceptAllianceInvitationDto;
-import com.knightsofdarkness.web.common.alliance.AcceptAllianceInvitationResult;
+import com.knightsofdarkness.web.common.ActionResult;
 import com.knightsofdarkness.web.common.alliance.AddBotToAllianceDto;
-import com.knightsofdarkness.web.common.alliance.AddBotToAllianceResult;
 import com.knightsofdarkness.web.common.alliance.AllianceDto;
 import com.knightsofdarkness.web.common.alliance.AllianceInvitationDto;
+import com.knightsofdarkness.web.common.alliance.AllianceWarRoomDto;
 import com.knightsofdarkness.web.common.alliance.AllianceWithMembersDto;
 import com.knightsofdarkness.web.common.alliance.CreateAllianceDto;
-import com.knightsofdarkness.web.common.alliance.CreateAllianceResult;
-import com.knightsofdarkness.web.common.alliance.InviteAllianceResult;
-import com.knightsofdarkness.web.common.alliance.LeaveAllianceResult;
 import com.knightsofdarkness.web.common.alliance.RemoveFromAllianceDto;
-import com.knightsofdarkness.web.common.alliance.RemoveFromAllianceResult;
 import com.knightsofdarkness.web.user.UserData;
 
 @RestController
@@ -40,7 +36,7 @@ public class AllianceController {
     }
 
     @PostMapping("/create")
-    public ResponseEntity<CreateAllianceResult> createAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody CreateAllianceDto allianceDto)
+    public ResponseEntity<ActionResult<AllianceDto>> createAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody CreateAllianceDto allianceDto)
     {
         if (currentUser == null)
         {
@@ -49,12 +45,12 @@ public class AllianceController {
         }
 
         log.info("Creating alliance");
-        var result = allianceService.createAlliance(allianceDto, currentUser.getUsername());
+        var result = allianceService.createAlliance(allianceDto, currentUser.getKingdomName());
         return ResponseEntity.ok(result);
     }
 
     @PostMapping("/leave")
-    public ResponseEntity<LeaveAllianceResult> leaveAlliance(@AuthenticationPrincipal UserData currentUser)
+    public ResponseEntity<ActionResult<Void>> leaveAlliance(@AuthenticationPrincipal UserData currentUser)
     {
         if (currentUser == null)
         {
@@ -63,12 +59,12 @@ public class AllianceController {
         }
 
         log.info("Leaving alliance");
-        var result = allianceService.leaveAlliance(currentUser.getUsername());
+        var result = allianceService.leaveAlliance(currentUser.getKingdomName());
         return ResponseEntity.ok(result);
     }
 
     @PostMapping("/invite")
-    public ResponseEntity<InviteAllianceResult> inviteToAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody AllianceInvitationDto inviteDto)
+    public ResponseEntity<ActionResult<AllianceInvitationDto>> inviteToAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody AllianceInvitationDto inviteDto)
     {
         if (currentUser == null)
         {
@@ -77,12 +73,36 @@ public class AllianceController {
         }
 
         log.info("Inviting to alliance");
-        var result = allianceService.inviteToAlliance(inviteDto.kingdomName(), currentUser.getUsername(), inviteDto.allianceName());
+        var result = allianceService.inviteToAlliance(inviteDto.kingdomName(), currentUser.getKingdomName(), inviteDto.allianceName());
         return ResponseEntity.ok(result);
     }
 
+    @GetMapping("/invitations")
+    public ResponseEntity<List<AllianceInvitationDto>> getInvitations(@AuthenticationPrincipal UserData currentUser)
+    {
+        if (currentUser == null)
+        {
+            logUserUnauthenticated();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return ResponseEntity.ok(allianceService.getInvitations(currentUser.getKingdomName()));
+    }
+
+    @PostMapping("/reject")
+    public ResponseEntity<ActionResult<Void>> rejectAllianceInvitation(@AuthenticationPrincipal UserData currentUser, @RequestBody AcceptAllianceInvitationDto inviteDto)
+    {
+        if (currentUser == null)
+        {
+            logUserUnauthenticated();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return ResponseEntity.ok(allianceService.rejectAllianceInvitation(currentUser.getKingdomName(), inviteDto.invitationId()));
+    }
+
     @PostMapping("/accept")
-    public ResponseEntity<AcceptAllianceInvitationResult> acceptAllianceInvitation(@AuthenticationPrincipal UserData currentUser, @RequestBody AcceptAllianceInvitationDto inviteDto)
+    public ResponseEntity<ActionResult<Void>> acceptAllianceInvitation(@AuthenticationPrincipal UserData currentUser, @RequestBody AcceptAllianceInvitationDto inviteDto)
     {
         if (currentUser == null)
         {
@@ -91,12 +111,12 @@ public class AllianceController {
         }
 
         log.info("Accepting alliance invitation");
-        var result = allianceService.acceptAllianceInvitation(currentUser.getUsername(), inviteDto.invitationId());
+        var result = allianceService.acceptAllianceInvitation(currentUser.getKingdomName(), inviteDto.invitationId());
         return ResponseEntity.ok(result);
     }
 
     @PostMapping("/remove")
-    public ResponseEntity<RemoveFromAllianceResult> removeFromAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody RemoveFromAllianceDto removeDto)
+    public ResponseEntity<ActionResult<Void>> removeFromAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody RemoveFromAllianceDto removeDto)
     {
         if (currentUser == null)
         {
@@ -105,12 +125,12 @@ public class AllianceController {
         }
 
         log.info("Removing from alliance");
-        var result = allianceService.removeFromAlliance(removeDto.kingdomName(), currentUser.getUsername());
+        var result = allianceService.removeFromAlliance(removeDto.kingdomName(), currentUser.getKingdomName());
         return ResponseEntity.ok(result);
     }
 
     @PostMapping("/add-bot")
-    public ResponseEntity<AddBotToAllianceResult> addBotToAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody AddBotToAllianceDto addBotDto)
+    public ResponseEntity<ActionResult<Void>> addBotToAlliance(@AuthenticationPrincipal UserData currentUser, @RequestBody AddBotToAllianceDto addBotDto)
     {
         if (currentUser == null)
         {
@@ -119,7 +139,7 @@ public class AllianceController {
         }
 
         log.info("Adding bot to alliance");
-        var result = allianceService.createNewBotAndAddToAlliance(currentUser.getUsername(), addBotDto.botName());
+        var result = allianceService.createNewBotAndAddToAlliance(currentUser.getKingdomName(), addBotDto.botName());
         return ResponseEntity.ok(result);
     }
 
@@ -139,9 +159,21 @@ public class AllianceController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
-        return allianceService.getKingdomAlliance(currentUser.getUsername())
+        return allianceService.getKingdomAlliance(currentUser.getKingdomName())
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/war-room")
+    public ResponseEntity<AllianceWarRoomDto> getWarRoom(@AuthenticationPrincipal UserData currentUser)
+    {
+        if (currentUser == null)
+        {
+            logUserUnauthenticated();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+
+        return allianceService.getWarRoom(currentUser.getKingdomName()).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
     private void logUserUnauthenticated()

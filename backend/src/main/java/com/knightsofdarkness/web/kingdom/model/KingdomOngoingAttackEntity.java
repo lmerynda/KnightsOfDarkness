@@ -6,6 +6,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import com.knightsofdarkness.web.common.kingdom.AttackType;
+import com.knightsofdarkness.web.common.kingdom.IncomingArmyDto;
 import com.knightsofdarkness.web.common.kingdom.OngoingAttackDto;
 import com.knightsofdarkness.web.common.kingdom.UnitsMapDto;
 
@@ -35,6 +36,13 @@ public class KingdomOngoingAttackEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     UnitsMapDto units;
 
+    // the ally's army this one joins: it waits at the border and fights right after that army lands
+    UUID joinsAttackId;
+
+    int turnsAtBorder;
+
+    String joinsKingdomName;
+
     public KingdomOngoingAttackEntity()
     {
     }
@@ -58,11 +66,60 @@ public class KingdomOngoingAttackEntity {
         dto.turnsLeft = turnsLeft;
         dto.attackType = attackType;
         dto.units = units;
+        dto.joining = joinsKingdomName;
+        dto.turnsAtBorder = turnsAtBorder;
         return dto;
+    }
+
+    /**
+     * the army as its target's scouts see it: the size only to two significant figures
+     */
+    public IncomingArmyDto toIncomingDto()
+    {
+        return new IncomingArmyDto(kingdom.getName(), targetKingdomName, attackType, turnsLeft, roughly(units.countMilitary()));
+    }
+
+    static int roughly(int count)
+    {
+        if (count < 100)
+        {
+            return count;
+        }
+        var scale = (int) Math.pow(10, (int) Math.log10(count) - 1);
+        return Math.round((float) count / scale) * scale;
     }
 
     public UUID getId()
     {
         return id;
+    }
+
+    public KingdomEntity getKingdom()
+    {
+        return kingdom;
+    }
+
+    public String getTargetKingdomName()
+    {
+        return targetKingdomName;
+    }
+
+    public UUID getJoinsAttackId()
+    {
+        return joinsAttackId;
+    }
+
+    /**
+     * a joining army joins the strike's lead, never another joiner, so every strike has one army that sets off the rest
+     */
+    void join(KingdomOngoingAttackEntity lead)
+    {
+        this.joinsAttackId = lead.id;
+        this.joinsKingdomName = lead.kingdom.getName();
+    }
+
+    public boolean joins(KingdomOngoingAttackEntity lead)
+    {
+        return lead.id.equals(joinsAttackId);
     }
 }
