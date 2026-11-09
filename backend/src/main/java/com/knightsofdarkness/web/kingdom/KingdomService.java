@@ -22,6 +22,7 @@ import com.knightsofdarkness.web.common.kingdom.KingdomSpecialBuildingDemolishDt
 import com.knightsofdarkness.web.common.kingdom.KingdomSpecialBuildingStartDto;
 import com.knightsofdarkness.web.common.kingdom.KingdomTurnReport;
 import com.knightsofdarkness.web.common.kingdom.LandTransaction;
+import com.knightsofdarkness.web.common.kingdom.AttackType;
 import com.knightsofdarkness.web.common.kingdom.SendAttackDto;
 import com.knightsofdarkness.web.common.kingdom.SendCarriersDto;
 import com.knightsofdarkness.web.common.kingdom.SendReinforcementsDto;
@@ -60,12 +61,14 @@ public class KingdomService
     private final IKingdomInteractor kingdomInteractor;
     private final KingdomDetailsProvider kingdomDetailsProvider;
     private final INotificationSystem notificationSystem;
+    private final IMonumentFront monuments;
     private final KingdomEvents events;
     private final RandomGenerator dice = RandomGenerator.getDefault();
 
     public KingdomService(KingdomRepository kingdomRepository, KingdomReadRepository kingdomReadRepository, MarketOfferReadRepository marketOfferReadRepository, GameConfig gameConfig, IKingdomInteractor kingdomInteractor,
-            KingdomDetailsProvider kingdomDetailsProvider, INotificationSystem notificationSystem)
+            KingdomDetailsProvider kingdomDetailsProvider, INotificationSystem notificationSystem, IMonumentFront monuments)
     {
+        this.monuments = monuments;
         this.kingdomRepository = kingdomRepository;
         this.kingdomReadRepository = kingdomReadRepository;
         this.marketOfferReadRepository = marketOfferReadRepository;
@@ -98,6 +101,7 @@ public class KingdomService
         return kingdomRepository.add(kingdom);
     }
 
+    @Transactional(readOnly = true)
     public Optional<KingdomDto> getKingdomByName(String name)
     {
         var maybeKingdom = kingdomReadRepository.getKingdomByName(name);
@@ -184,6 +188,33 @@ public class KingdomService
         return Optional.of(unitsFired);
     }
 
+    /**
+     * who left in the turn just played, for the chronicle: a ruler who passes many turns at once sees only the last turn
+     * summed up, and one who comes back later sees none
+     */
+    static Optional<String> hardship(KingdomTurnReport report)
+    {
+        var departures = new ArrayList<String>();
+        if (report.starvedPeople > 0)
+        {
+            departures.add(people(report.starvedPeople) + " left for lack of food");
+        }
+        if (report.exiledPeople > 0)
+        {
+            departures.add(people(report.exiledPeople) + " left for lack of houses");
+        }
+        if (report.desertedSoldiers > 0)
+        {
+            departures.add(report.desertedSoldiers + (report.desertedSoldiers == 1 ? " soldier" : " soldiers") + " deserted for lack of pay");
+        }
+        return departures.isEmpty() ? Optional.empty() : Optional.of("Hard times: " + String.join(", ", departures));
+    }
+
+    private static String people(int count)
+    {
+        return count == 1 ? "1 person" : count + " people";
+    }
+
     @Transactional
     public Optional<ActionResult<KingdomTurnReport>> passTurn(String name, int weaponsProductionPercentage)
     {
@@ -200,6 +231,7 @@ public class KingdomService
 
         if (result.success())
         {
+            result.data().flatMap(KingdomService::hardship).ifPresent(news -> notificationSystem.create(name, NotificationKind.hardship, news));
             var kinds = KingdomEvent.values();
             result.data().flatMap(report -> events.happen(kingdom, report, dice.nextDouble(), kinds[dice.nextInt(kinds.length)]))
                     .ifPresent(event -> notificationSystem.create(name, NotificationKind.event, event));
@@ -267,10 +299,14 @@ public class KingdomService
 
         var kingdom = maybeKingdom.get();
         var action = new KingdomSpecialBuildingAction(kingdom, gameConfig);
-        Optional<KingdomSpecialBuildingEntity> specialBuilding = action.startSpecialBuilding(specialBuildingStartDto.name());
+        var refusal = action.whyNotStart(specialBuildingStartDto.name());
+        if (refusal.isPresent())
+        {
+            return Optional.of(ActionResult.failure(refusal.get()));
+        }
+        var started = action.startSpecialBuilding(specialBuildingStartDto.name()).orElseThrow();
         kingdomRepository.update(kingdom);
-        return Optional.of(specialBuilding.map(started -> ActionResult.success(Utils.format("Ground broken for a {}", specialBuildingStartDto.name()), started.getId()))
-                .orElseGet(() -> ActionResult.failure("No place for another great work")));
+        return Optional.of(ActionResult.success(Utils.format("Ground broken for a {}", specialBuildingStartDto.name()), started.getId()));
     }
 
     @Transactional
@@ -383,6 +419,12 @@ public class KingdomService
             return Optional.of(ActionResult.failure("Destination kingdom does not exist"));
         }
 
+        var onMonument = sendAttackDto.attackType() == AttackType.monument;
+        if (onMonument && !monuments.standsAt(sendAttackDto.destinationKingdomName()))
+        {
+            return Optional.of(ActionResult.failure(Utils.format("No monument stands at {}", sendAttackDto.destinationKingdomName())));
+        }
+
         KingdomOngoingAttackEntity lead = null;
         if (sendAttackDto.joins() != null)
         {
@@ -400,8 +442,15 @@ public class KingdomService
         {
             kingdomRepository.update(kingdom);
             var army = kingdom.getOngoingAttacks().get(kingdom.getOngoingAttacks().size() - 1).toIncomingDto();
-            notificationSystem.create(army.to(), NotificationKind.threat,
-                    Utils.format("Our scouts saw {} with about {} soldiers march on us, they arrive in {} of their turns", army.from(), army.soldiers(), army.turnsLeft()));
+            if (onMonument)
+            {
+                maybeDestinationKingdom.get().getAlliance().ifPresent(alliance -> alliance.getKingdoms().forEach(member -> notificationSystem.create(member.getName(), NotificationKind.threat,
+                        Utils.format("Our scouts saw {} with about {} soldiers march on our monument at {}, they arrive in {} of their turns", army.from(), army.soldiers(), army.to(), army.turnsLeft()))));
+            } else
+            {
+                notificationSystem.create(army.to(), NotificationKind.threat,
+                        Utils.format("Our scouts saw {} with about {} soldiers march on us, they arrive in {} of their turns", army.from(), army.soldiers(), army.turnsLeft()));
+            }
             if (lead != null)
             {
                 notificationSystem.create(lead.getKingdom().getName(), NotificationKind.alliance,

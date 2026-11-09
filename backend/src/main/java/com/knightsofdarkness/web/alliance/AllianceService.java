@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.knightsofdarkness.web.alliance.model.AllianceEntity;
 import com.knightsofdarkness.web.alliance.model.AllianceInvitationEntity;
@@ -36,10 +37,9 @@ import com.knightsofdarkness.web.kingdom.model.KingdomEntity;
 import com.knightsofdarkness.web.kingdom.model.KingdomOngoingAttackEntity;
 import com.knightsofdarkness.web.kingdom.model.KingdomReinforcementEntity;
 import com.knightsofdarkness.web.messaging.INotificationSystem;
+import com.knightsofdarkness.web.monument.MonumentService;
 import com.knightsofdarkness.web.utils.Id;
 import com.knightsofdarkness.web.war.IWarReportRepository;
-
-import jakarta.transaction.Transactional;
 
 @Service
 public class AllianceService {
@@ -49,11 +49,13 @@ public class AllianceService {
     private final GameConfig gameConfig;
     private final INotificationSystem notificationSystem;
     private final IWarReportRepository warReportRepository;
+    private final MonumentService monumentService;
     private static final int warRoomReportsPerMember = 10;
 
     public AllianceService(IAllianceRepository allianceRepository, IKingdomRepository kingdomRepository, IBotRepository botRepository, GameConfig gameConfig, INotificationSystem notificationSystem,
-            IWarReportRepository warReportRepository)
+            IWarReportRepository warReportRepository, MonumentService monumentService)
     {
+        this.monumentService = monumentService;
         this.warReportRepository = warReportRepository;
         this.notificationSystem = notificationSystem;
         this.allianceRepository = allianceRepository;
@@ -114,6 +116,7 @@ public class AllianceService {
 
             kingdom.removeAlliance();
             kingdomRepository.update(kingdom);
+            monumentService.allianceDisbanded(alliance.get().getName());
             allianceRepository.delete(alliance.get());
             return ActionResult.success("You've left and the alliance was disbanded");
         }
@@ -121,6 +124,7 @@ public class AllianceService {
         var allianceEntity = alliance.get();
         kingdom.removeAlliance();
         kingdomRepository.update(kingdom);
+        monumentService.memberLeft(allianceEntity.getName(), allianceEntity.getEmperor(), kingdomName);
         notificationSystem.create(allianceEntity.getEmperor(), NotificationKind.alliance, kingdomName + " has left " + allianceEntity.getName());
         return ActionResult.success("You've left the alliance");
     }
@@ -145,10 +149,15 @@ public class AllianceService {
         {
             return ActionResult.failure("Only the emperor can remove kingdoms from the alliance");
         }
+        if (kingdomName.equals(emperor))
+        {
+            return ActionResult.failure("The emperor can leave only after every other member is gone");
+        }
 
         var allianceName = alliance.get().getName();
         kingdom.removeAlliance();
         kingdomRepository.update(kingdom);
+        monumentService.memberLeft(allianceName, emperor, kingdomName);
         notificationSystem.create(kingdomName, NotificationKind.alliance, "You were removed from " + allianceName);
         return ActionResult.success(String.format("Kingdom %s has been removed from the alliance", kingdomName));
     }
@@ -222,7 +231,12 @@ public class AllianceService {
             return ActionResult.failure("Invitation does not belong to this kingdom");
         }
 
-        var alliance = invitation.getAlliance();
+        var maybeAlliance = allianceRepository.lockAllianceByName(invitation.getAlliance().getName());
+        if (maybeAlliance.isEmpty())
+        {
+            return ActionResult.failure("The alliance is gone");
+        }
+        var alliance = maybeAlliance.get();
         if (alliance.getMembersCount() >= gameConfig.common().allianceMaxMembers())
         {
             return ActionResult.failure("The alliance is full");
@@ -236,6 +250,7 @@ public class AllianceService {
         return ActionResult.success("You've joined the alliance");
     }
 
+    @Transactional(readOnly = true)
     public List<AllianceInvitationDto> getInvitations(String kingdomName)
     {
         return allianceRepository.getInvitationsByKingdomName(kingdomName).stream().map(AllianceInvitationEntity::toDto).toList();
@@ -272,7 +287,7 @@ public class AllianceService {
         }
         var kingdom = maybeKingdom.get();
 
-        var alliance = kingdom.getAlliance();
+        var alliance = kingdom.getAlliance().flatMap(joined -> allianceRepository.lockAllianceByName(joined.getName()));
         if (alliance.isEmpty())
         {
             return ActionResult.failure("Requested emperor is not part of any alliance");
@@ -284,6 +299,10 @@ public class AllianceService {
             return ActionResult.failure("Alliance has reached maximum members limit");
         }
 
+        if (!KingdomCreator.isValidName(botName))
+        {
+            return ActionResult.failure(KingdomCreator.nameRule);
+        }
         var existingKingdom = kingdomRepository.getKingdomByName(botName);
         if (existingKingdom.isPresent())
         {
@@ -299,12 +318,14 @@ public class AllianceService {
         return ActionResult.success("Bot kingdom created and added to alliance");
     }
 
+    @Transactional(readOnly = true)
     public List<AllianceDto> getAlliances()
     {
         var alliances = allianceRepository.getAlliances();
         return alliances.stream().map(alliance -> new AllianceDto(alliance.getName(), alliance.getEmperor())).toList();
     }
 
+    @Transactional(readOnly = true)
     public Optional<AllianceWithMembersDto> getKingdomAlliance(String kingdomName)
     {
         var maybeKingdom = kingdomRepository.getKingdomByName(kingdomName);

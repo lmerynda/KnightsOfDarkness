@@ -67,7 +67,9 @@
         "market": 50,
         "barracks": 100,
         "guardHouse": 10,
-        "spyGuild": 50
+        "spyGuild": 50,
+        "tower": 50,
+        "castle": 500
     },
     "trainingCost": {
         "goldMiner": {
@@ -156,32 +158,33 @@
     },
     "common": {
         "specialBuildingPerLevelProductionBonus": 0.2,
-        "maxTurns": 36,
+        "maxTurns": 48,
         "foodUpkeepPerUnit": 10,
         "ironConsumptionPerProductionUnit": 1,
         "specialBuildingMaxCount": 5,
         "specialBuildingMaxLevel": 5,
         "starvationLeaveRatio": 0.1,
-        "newTurnPeriodicity": 10000,
+        "newTurnPeriodicity": 3600000,
         "maxNotificationsCount": 15,
         "turnsToDeliverResources": 2,
         "kingdomBaseHousingCapacity": 30,
         "allianceMaxMembers": 10,
         "turnsToReinforce": 2,
-        "soldierUpkeepRatio": 0.01
+        "soldierUpkeepRatio": 0.01,
+        "smallKingdomProductionBonus": 4.0
     },
     "attack": {
         "turnsToArrive": 4,
         "turnsToWaitAtBorder": 4,
         "minTargetLandRatio": 0.5,
-        "maxLandCaptureRatio": 0.15,
+        "maxLandCaptureRatio": 0.1,
         "maxPlunderRatio": 0.2,
-        "towerDefenseBonusPerTower": 0.02,
-        "maxTowerDefenseBonus": 0.5,
-        "castleDefenseBonusPerCastle": 0.1,
+        "towerFireBonus": 1,
+        "castleSoldierBonus": 1,
         "warehousePlunderProtectionPerLevel": 0.05,
         "maxWarehousePlunderProtection": 0.75,
         "maxGuardLossRatio": 0.5,
+        "protectionTicksAtStart": 336,
         "protectionTicksAfterDefeat": 24,
         "smallerTargetCaptureExponent": 1,
         "unitAttackPower": {
@@ -197,18 +200,32 @@
         }
     },
     "carrierCapacity": {
-        "iron": 10,
-        "food": 100,
-        "tools": 10,
-        "weapons": 10
+        "iron": 200,
+        "food": 2000,
+        "tools": 200,
+        "weapons": 200
     },
     "espionage": {
         "counterIntelligencePerSpy": 2,
         "counterIntelligencePerGuard": 0.2,
         "failedMissionLossRatio": 0.5
     },
-    "round": {
-        "lengthInTicks": 4320
+    "era": {
+        "maxLengthInTicks": 2880
+    },
+    "monument": {
+        "stages": 10,
+        "stageCost": {
+            "gold": 5000000000,
+            "iron": 1500000,
+            "tools": 200000
+        },
+        "upkeepPerStage": {
+            "gold": 7500000,
+            "food": 15000
+        },
+        "decayRatio": 0.05,
+        "maxRazeRatio": 0.25
     },
     "bots": {
         "maxLand": 400,
@@ -221,9 +238,15 @@
         },
         "maxOffer": {
             "food": 50000,
-            "iron": 5000,
+            "iron": 1500,
             "tools": 3000,
             "weapons": 3000
+        },
+        "prices": {
+            "food": 15,
+            "iron": 150,
+            "tools": 300,
+            "weapons": 300
         }
     },
     "events": {

@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.knightsofdarkness.web.alliance.IAllianceRepository;
 import com.knightsofdarkness.web.alliance.model.AllianceEntity;
@@ -29,8 +30,6 @@ import com.knightsofdarkness.web.kingdom.model.KingdomCreator;
 import com.knightsofdarkness.web.kingdom.model.KingdomEntity;
 import com.knightsofdarkness.web.utils.Id;
 
-import jakarta.transaction.Transactional;
-
 @Component
 public class GameInitializer implements CommandLineRunner
 {
@@ -42,7 +41,6 @@ public class GameInitializer implements CommandLineRunner
     private final KingdomService kingdomService;
     private final GameConfig gameConfig;
     private final boolean seedDevAccounts;
-    private final int numberOfSpecialBuildings = 5;
 
     public GameInitializer(KingdomService kingdomService, IKingdomRepository kingdomRepository, IBotRepository botRepository, IAllianceRepository allianceRepository, GameConfig gameConfig,
             @Value("${game.seed-dev-accounts:false}") boolean seedDevAccounts)
@@ -56,9 +54,11 @@ public class GameInitializer implements CommandLineRunner
     }
 
     /**
-     * the world outlives the server, so a restart finds what an earlier start created and makes only what is missing
+     * the world outlives the server, so a restart finds what an earlier start created and makes only what is missing; it
+     * is seeded in one transaction, since the helpers below are called from within this class, where no proxy opens one
      */
     @Override
+    @Transactional
     public void run(String... args)
     {
         if (seedDevAccounts)
@@ -78,7 +78,6 @@ public class GameInitializer implements CommandLineRunner
         }
     }
 
-    @Transactional
     private void createAlliance(String allianceName, String emperor, String kingdom)
     {
         if (allianceRepository.getAllianceByName(allianceName).isPresent())
@@ -94,8 +93,7 @@ public class GameInitializer implements CommandLineRunner
         allianceRepository.create(alliance);
     }
 
-    @Transactional
-    KingdomEntity createKingdom(String name)
+    private KingdomEntity createKingdom(String name)
     {
         log.info("Initializing kingdom {}", name);
         return kingdomService.createKingdom(name);
@@ -104,7 +102,7 @@ public class GameInitializer implements CommandLineRunner
     /**
      * development kingdoms get a small garrison so war and espionage can be tried right away
      */
-    void createPlayerKingdom(String name)
+    private void createPlayerKingdom(String name)
     {
         if (kingdomRepository.getKingdomByName(name).isPresent())
         {
@@ -121,8 +119,7 @@ public class GameInitializer implements CommandLineRunner
         kingdomRepository.add(kingdom);
     }
 
-    @Transactional
-    void createBot(String name, SpecialBuildingType specialBuildingType)
+    private void createBot(String name, SpecialBuildingType specialBuildingType)
     {
         if (kingdomRepository.getKingdomByName(name).isPresent())
         {
@@ -130,11 +127,8 @@ public class GameInitializer implements CommandLineRunner
         }
         var kingdom = createKingdom(name);
         botRepository.add(new BotEntity(Id.generate(), kingdom));
-        for (int i = 0; i < numberOfSpecialBuildings; i++)
-        {
-            kingdomService.startSpecialBuilding(name, new KingdomSpecialBuildingStartDto(specialBuildingType));
-        }
+        // a bot raises the one great work of its trade
+        kingdomService.startSpecialBuilding(name, new KingdomSpecialBuildingStartDto(specialBuildingType));
     }
-
 
 }

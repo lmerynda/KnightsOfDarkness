@@ -12,7 +12,8 @@ public record GameConfig(
         CarrierCapacity carrierCapacity,
         Attack attack,
         Espionage espionage,
-        Round round,
+        Era era,
+        Monument monument,
         Bots bots,
         Events events) {
 }

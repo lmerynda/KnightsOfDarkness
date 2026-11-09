@@ -23,9 +23,9 @@ import com.knightsofdarkness.web.GameServerTest;
 import com.knightsofdarkness.web.common.kingdom.BuildingName;
 import com.knightsofdarkness.web.common.kingdom.ResourceName;
 import com.knightsofdarkness.web.common.kingdom.UnitName;
+import com.knightsofdarkness.web.era.EraService;
 import com.knightsofdarkness.web.game.config.GameConfig;
 import com.knightsofdarkness.web.kingdom.model.KingdomRepository;
-import com.knightsofdarkness.web.round.RoundService;
 
 /**
  * Requests as the browser sends them: unit, building and resource maps are flat objects keyed by name.
@@ -51,7 +51,7 @@ class KingdomApiTest {
     private TransactionTemplate transactionTemplate;
 
     @Autowired
-    private RoundService roundService;
+    private EraService eraService;
 
     private String kingdomName;
 
@@ -117,6 +117,7 @@ class KingdomApiTest {
     {
         postJson("/kingdom/build", "{\"barracks\":1}").andExpect(status().isOk());
         postJson("/kingdom/train", "{\"infantry\":1}").andExpect(jsonPath("$.data.infantry").value(1));
+        endThePeaceOf("GoldMinerBot");
 
         postJson("/kingdom/send-attack", "{\"destinationKingdomName\":\"GoldMinerBot\",\"attackType\":\"land\",\"units\":{\"infantry\":1}}")
                 .andExpect(status().isOk())
@@ -151,6 +152,7 @@ class KingdomApiTest {
     {
         postJson("/kingdom/build", "{\"barracks\":1}").andExpect(status().isOk());
         postJson("/kingdom/train", "{\"infantry\":1}").andExpect(jsonPath("$.data.infantry").value(1));
+        endThePeaceOf("IronMinerBot");
         postJson("/kingdom/send-attack", "{\"destinationKingdomName\":\"IronMinerBot\",\"attackType\":\"economy\",\"units\":{\"infantry\":1}}")
                 .andExpect(jsonPath("$.success").value(true));
 
@@ -235,7 +237,7 @@ class KingdomApiTest {
         var before = version();
 
         transactionTemplate.executeWithoutResult(status -> kingdomRepository.getAllKingdoms().forEach(kingdom -> kingdom.getName()));
-        roundService.getRankings();
+        eraService.getRankings();
         mockMvc.perform(get("/kingdom/details").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
 
         assertEquals(before, version());
@@ -247,9 +249,21 @@ class KingdomApiTest {
         mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + email + "\",\"kingdomName\":\"" + name + "\",\"password\":\"long-enough-password\"}"))
                 .andExpect(status().isOk());
+        assertEquals(gameConfig.attack().protectionTicksAtStart(), kingdomRepository.getKingdomByName(name).orElseThrow().getProtectionTicks());
+        endThePeaceOf(name);
         var response = mockMvc.perform(post("/auth/authenticate").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + email + "\",\"password\":\"long-enough-password\"}")).andReturn().getResponse().getContentAsString();
         return JsonPath.read(response, "$.token");
+    }
+
+    /**
+     * these tests start their fights at once, as if the peace every kingdom starts with were past
+     */
+    private void endThePeaceOf(String name)
+    {
+        var kingdom = kingdomRepository.getKingdomByName(name).orElseThrow();
+        kingdom.setProtectionTicks(0);
+        kingdomRepository.update(kingdom);
     }
 
     @Test
@@ -432,5 +446,19 @@ class KingdomApiTest {
         assertEquals(10000, kingdomRepository.getKingdomByName(kingdomName).orElseThrow().getResources().getCount(ResourceName.gold));
         assertEquals(allyGold + 50000, kingdomRepository.getKingdomByName(allyName).orElseThrow().getResources().getCount(ResourceName.gold));
         mockMvc.perform(get("/market/allies").header("Authorization", "Bearer " + token)).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void aTurnInWhichPeopleLeaveHungry_isWrittenIntoTheChronicle() throws Exception
+    {
+        var kingdom = kingdomRepository.getKingdomByName(kingdomName).orElseThrow();
+        kingdom.getResources().setCount(ResourceName.food, 0);
+        kingdom.getUnits().subtractAvailableCount(UnitName.farmer, kingdom.getUnits().getAvailableCount(UnitName.farmer));
+        kingdomRepository.update(kingdom);
+
+        var starved = JsonPath.<Integer>read(postJson("/kingdom/pass-turn", "0").andReturn().getResponse().getContentAsString(), "$.data.starvedPeople");
+
+        mockMvc.perform(get("/kingdom/notifications").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$[?(@.kind == 'hardship')].message").value("Hard times: " + starved + " people left for lack of food"));
     }
 }

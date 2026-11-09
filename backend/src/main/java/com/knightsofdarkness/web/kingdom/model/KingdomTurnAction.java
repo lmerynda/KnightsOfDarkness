@@ -33,11 +33,13 @@ public class KingdomTurnAction {
         this.kingdomDetailsProvider = kingdomDetailsProvider;
     }
 
-    public ActionResult<KingdomTurnReport> passTurn(int weaponsProductionPercentage)
+    public ActionResult<KingdomTurnReport> passTurn(int requestedWeaponsPercentage)
     {
+        // blacksmiths split their work between tools and weapons, so a share outside 0..100 means all of one
+        var weaponsProductionPercentage = Math.clamp(requestedWeaponsPercentage, 0, 100);
         if (kingdom.getResources().getCount(ResourceName.turns) <= 0)
         {
-            return ActionResult.failure("Not enough turns");
+            return ActionResult.failure("No turns left");
         }
 
         kingdom.getResources().subtractCount(ResourceName.turns, 1);
@@ -63,7 +65,7 @@ public class KingdomTurnAction {
     }
 
     /**
-     * soldiers on their way to an ally come one step closer, and stand guard once there
+     * soldiers on their way to an ally or the monument come one step closer, and stand guard once there
      */
     private void processReinforcements()
     {
@@ -82,12 +84,12 @@ public class KingdomTurnAction {
     }
 
     /**
-     * soldiers who arrive where ours already stand guard join that garrison, so each ally holds one garrison of ours
+     * soldiers who arrive where ours already stand guard join that garrison, so each post holds one garrison of ours
      */
     private void joinStandingGarrison(KingdomReinforcementEntity arrived)
     {
         kingdom.getReinforcements().stream()
-                .filter(other -> other != arrived && other.isStanding() && other.getHost() == arrived.getHost())
+                .filter(other -> other != arrived && other.isStanding() && other.sharesPostWith(arrived))
                 .findFirst()
                 .ifPresent(garrison ->
                 {
@@ -95,8 +97,7 @@ public class KingdomTurnAction {
                     {
                         garrison.getUnits().setCount(unit, garrison.getUnits().getCount(unit) + arrived.getUnits().getCount(unit));
                     }
-                    kingdom.getReinforcements().remove(arrived);
-                    arrived.getHost().getGarrisons().remove(arrived);
+                    arrived.leavePost();
                 });
     }
 
@@ -398,16 +399,16 @@ public class KingdomTurnAction {
     }
 
     /**
-     * the bonus factor decreases exponentially, max is 5 at 100 land, min is 1 at
-     * 1000 land, formula is made up based on manual curve tweaking
-     * 
-     * @param land
-     * @return
+     * the bonus decreases exponentially from the configured share at 100 land to none at 1000 land; the shape is made
+     * up by manual curve tweaking
      */
     double getBonusFactorBasedOnLand(int land)
     {
-        var bonus = 6.5 * Math.exp(-0.0047 * land) - 0.06;
-        var minBonus = Math.max(0, bonus);
-        return 1 + minBonus;
+        return 1 + config.common().smallKingdomProductionBonus() * Math.max(0, bonusCurve(land)) / bonusCurve(100);
+    }
+
+    private static double bonusCurve(int land)
+    {
+        return 6.5 * Math.exp(-0.0047 * land) - 0.06;
     }
 }

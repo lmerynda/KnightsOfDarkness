@@ -1,4 +1,6 @@
-import type { BuildingName, MarketResource, ResourceName, SpecialBuildingType, UnitName } from "../api/types";
+import type { BuildingName, Counts, MarketResource, ResourceName, SpecialBuildingType, UnitName } from "../api/types";
+import { militaryUnits } from "../api/types";
+import { formatNumber } from "../ui/format";
 
 export const art = (name: string): string => `/art/${name}.webp`;
 
@@ -44,8 +46,8 @@ export const buildingLore: Record<BuildingName, BuildingLore> = {
   barracks: { label: "Barracks", plural: "Barracks", purpose: holds => `Each quarters ${holds} infantry, bowmen or cavalry` },
   guardHouse: { label: "Guard house", plural: "Guard houses", purpose: holds => `Each quarters ${holds} guards` },
   spyGuild: { label: "Spy guild", plural: "Spy guilds", purpose: holds => `Each hides ${holds} spies` },
-  tower: { label: "Tower", plural: "Towers", purpose: () => "Strengthens your defense" },
-  castle: { label: "Castle", plural: "Castles", purpose: () => "Strengthens your defense" },
+  tower: { label: "Tower", plural: "Towers", purpose: holds => `Each has places for ${holds} bowmen` },
+  castle: { label: "Castle", plural: "Castles", purpose: holds => `Each shelters ${holds} infantry or cavalry` },
 };
 
 type UnitLore = { label: string; plural: string; duty: string };
@@ -81,4 +83,15 @@ export const specialBuildingLore: Record<SpecialBuildingType, { label: string; e
   granary: { label: "Granary", effect: "Each level adds 20% food production" },
   forge: { label: "Forge", effect: "Each level adds 20% tools and weapons production" },
   warehouse: { label: "Warehouse", effect: "Each level shields 5% of your stores from plunder" },
+};
+
+/** a body of soldiers in words: 100 infantry, 20 bowmen */
+export const unitList = (units: Partial<Counts<UnitName>>): string => {
+  const parts = [...militaryUnits, "guard" as const]
+    .filter(unit => (units[unit] ?? 0) > 0)
+    .map(
+      unit =>
+        `${formatNumber(units[unit] ?? 0)} ${(units[unit] ?? 0) === 1 ? unitLore[unit].label.toLowerCase() : unitLore[unit].plural.toLowerCase()}`,
+    );
+  return parts.length ? parts.join(", ") : "nobody";
 };

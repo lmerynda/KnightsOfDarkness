@@ -5,7 +5,8 @@ import type { Alliance, AllianceInvitation, AllianceSummary, MarketOffer, WarRoo
 import { marketResources } from "../api/types";
 import { useGame } from "../game/useGame";
 import { art, marketResourceLabel } from "../game/lore";
-import { estimatedDefense } from "../game/rules";
+import { inARow, estimatedDefense } from "../game/rules";
+import { MonumentPanel } from "./MonumentPanel";
 import { Crest } from "../ui/Crest";
 import { CountField, Banner, Panel } from "../ui/parts";
 import { ago, formatNumber, plural } from "../ui/format";
@@ -196,7 +197,7 @@ const NoAlliance: React.FC<{ onChange: () => void }> = ({ onChange }) => {
             </button>
           </div>
         </Panel>
-        <Panel title="Alliances of this round" help="Write to an emperor to ask for an invitation.">
+        <Panel title="Alliances of this era" help="Write to an emperor to ask for an invitation.">
           {alliances.length === 0 ? (
             <p className="muted">No alliances yet.</p>
           ) : (
@@ -243,7 +244,8 @@ const WarRoomPanel: React.FC = () => {
                 {warRoom.threats.map((threat, index) => (
                   <li key={`${threat.from}-${threat.to}-${index}`}>
                     <span className="warning">
-                      {threat.from} → <strong>{threat.to}</strong>, about {plural(threat.soldiers, "soldier", "soldiers")}
+                      {threat.from} → {threat.attackType === "monument" ? "the monument at " : ""}
+                      <strong>{threat.to}</strong>, about {plural(threat.soldiers, "soldier", "soldiers")}
                     </span>
                     <span className="muted">in {plural(threat.turnsLeft, "turn", "turns")}</span>
                   </li>
@@ -259,7 +261,8 @@ const WarRoomPanel: React.FC = () => {
               {warRoom.marching.map(march => (
                 <li key={march.id}>
                   <span>
-                    {march.from} → <strong>{march.to}</strong>, {plural(soldiers(march.units), "soldier", "soldiers")}
+                    {march.from} → {march.attackType === "monument" ? "the monument at " : ""}
+                    <strong>{march.to}</strong>, {plural(soldiers(march.units), "soldier", "soldiers")}
                   </span>
                   <span className="muted">
                     {march.joining ? `joins ${march.joining}, ` : ""}
@@ -277,7 +280,8 @@ const WarRoomPanel: React.FC = () => {
               {warRoom.guards.map(guard => (
                 <li key={guard.id}>
                   <span>
-                    {guard.from} → <strong>{guard.to}</strong>, {plural(soldiers(guard.units), "soldier", "soldiers")}
+                    {guard.from} → {guard.atMonument ? "the monument at " : ""}
+                    <strong>{guard.to}</strong>, {plural(soldiers(guard.units), "soldier", "soldiers")}
                   </span>
                   <span className="muted">
                     {guard.turnsLeft > 0 ? `arrive in ${plural(guard.turnsLeft, "turn", "turns")}` : "standing"}
@@ -291,17 +295,27 @@ const WarRoomPanel: React.FC = () => {
             <p className="muted">No battles yet.</p>
           ) : (
             <ul className="plain-list">
-              {warRoom.battles.map(battle => (
-                <li key={battle.id}>
-                  <span>
-                    {battle.attackerWon
-                      ? `${battle.attacker} beat ${battle.defender}`
-                      : `${battle.defender} held against ${battle.attacker}`}
-                    {battle.landCaptured > 0 ? `, ${plural(battle.landCaptured, "acre", "acres")} changed hands` : ""}
-                  </span>
-                  <span className="muted">{ago(battle.date)}</span>
-                </li>
-              ))}
+              {inARow(warRoom.battles).map(run => {
+                const battle = run[0];
+                const acres = run.reduce((sum, report) => sum + report.landCaptured, 0);
+                const stages = Math.round(run.reduce((sum, report) => sum + report.stagesRazed, 0) * 100) / 100;
+                return (
+                  <li key={battle.id}>
+                    <span>
+                      {battle.attackType === "monument"
+                        ? battle.attackerWon
+                          ? `${battle.attacker} stormed the monument at ${battle.defender}, ${stages} ${stages === 1 ? "stage" : "stages"} fell`
+                          : `The monument at ${battle.defender} held against ${battle.attacker}`
+                        : battle.attackerWon
+                          ? `${battle.attacker} beat ${battle.defender}`
+                          : `${battle.defender} held against ${battle.attacker}`}
+                      {run.length > 1 ? `, ${run.length} times` : ""}
+                      {acres > 0 ? `, ${plural(acres, "acre", "acres")} changed hands` : ""}
+                    </span>
+                    <span className="muted">{ago(battle.date)}</span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
@@ -476,6 +490,7 @@ export const AlliancePage: React.FC = () => {
         <p className="muted">Calling the council</p>
       ) : alliance ? (
         <div className="stack">
+          <MonumentPanel alliance={alliance} />
           <WarRoomPanel />
           <GoldPanel />
           <Members alliance={alliance} onChange={onChange} />
