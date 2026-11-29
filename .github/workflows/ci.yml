@@ -20,7 +20,7 @@ concurrency:
 
 env:
   JAVA_VERSION: "25"
-  NODE_VERSION: "26.13.0"
+  NODE_VERSION: "26.13.1"
 
 jobs:
   server:
