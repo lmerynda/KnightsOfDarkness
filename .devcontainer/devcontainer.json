@@ -4,7 +4,10 @@
         "context": ".."
     },
     "features": {
-        "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {},
+        // Debian trixie has no moby packages, so the feature takes Docker's own CLI from download.docker.com
+        "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
+            "moby": false
+        },
         "ghcr.io/mikaello/devcontainer-features/modern-shell-utils:3.0.0": {}
     },
     "postCreateCommand": "java -version && node --version && cd browser && npm ci",
