@@ -17,9 +17,9 @@ java {
 }
 
 // Keep patched maintenance releases ahead of the Spring Boot BOM defaults.
-extra["jackson-bom.version"] = "3.1.8"
-extra["jackson-2-bom.version"] = "2.21.8"
-extra["tomcat.version"] = "11.0.27"
+extra["jackson-bom.version"] = "3.1.9"
+extra["jackson-2-bom.version"] = "2.21.9"
+extra["tomcat.version"] = "11.0.30"
 
 repositories {
     mavenCentral()
