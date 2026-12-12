@@ -1,4 +1,4 @@
-FROM azul/zulu-openjdk-alpine:25.0.5-jre@sha256:d0e68819f46c96d557fb112a6ea7636e4e36c543005f6325316efc4ec6f7fe5a
+FROM azul/zulu-openjdk-alpine:25.0.5.1-jre@sha256:55ff6bddbb2ccb3b23cdbeec56add024fa7bc024f5f90f2c9b6fd64b2b53ab22
 WORKDIR /app
 COPY ./build/libs/kod-game-server-*.jar kod-game-server.jar
 EXPOSE 8080
