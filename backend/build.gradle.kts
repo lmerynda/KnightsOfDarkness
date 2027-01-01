@@ -3,7 +3,7 @@ import com.adarshr.gradle.testlogger.theme.ThemeType
 plugins {
     id("java")
     id("com.adarshr.test-logger") version "4.0.0"
-    id("org.springframework.boot") version "4.2.0"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
 }
 
@@ -42,7 +42,7 @@ dependencies {
     implementation("io.jsonwebtoken:jjwt-jackson:0.13.0")
     implementation("org.springframework.boot:spring-boot-starter-security")
     // the API described as OpenAPI, from which the browser and the simulation generate their types
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.0")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.1")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
